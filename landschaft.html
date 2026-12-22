@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sommerblick">
+<meta name="theme-color" content="#17344a">
+<title>VR-Selfmade · Sommerblick</title>
+<style>
+:root{--bg:#17344a;--ink:#f7fbff;--gold:#ffd24a;--mut:#c3d6e3;--card:#1f435c;--line:#386381}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+#setup{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) max(18px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 30px) max(18px,env(safe-area-inset-left))}
+a{color:var(--mut);font-size:14px;text-decoration:none}
+#hero{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:18px;display:block;margin:12px 0 14px;background:#4f8fc4}
+h1{font:800 44px/1 system-ui,sans-serif;margin:0 0 6px;color:var(--gold)}
+p{margin:0 0 14px;color:var(--mut)}
+button{font:600 17px/1.15 system-ui,sans-serif;border:0;border-radius:14px;padding:15px 16px;cursor:pointer;color:var(--ink);background:#2d6b4a;min-height:52px;width:100%;margin:0 0 10px}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#go{background:var(--gold);color:#2b1c00;font-size:20px;min-height:62px}
+button:disabled{opacity:.55}
+#msg{min-height:22px;color:#ffd9a0;margin:4px 0 10px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:0 0 12px}
+.box h2{font-size:18px;margin:0 0 6px}ul{margin:0;padding-left:20px;color:var(--mut)}li{margin:4px 0}b{color:var(--ink)}
+#vr{position:fixed;inset:0;display:none;background:#000;touch-action:none}#gl{width:100%;height:100%;display:block}
+#rot,#load{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#17344a;color:#fff;font-size:20px;padding:30px;z-index:5}
+#bar{width:min(300px,70vw);height:12px;border-radius:9px;background:#2b536d;overflow:hidden;margin:14px auto 0}#bar i{display:block;height:100%;width:0;background:var(--gold)}
+#quit{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;display:none;width:auto;background:var(--gold);color:#2b1c00;font-size:20px;padding:20px 30px}
+</style>
+</head>
+<body>
+<div id="setup">
+  <a href="./">← VR-Selfmade</a>
+  <img id="hero" src="landschaft.jpg" alt="Grüne Sommerwiese mit Bäumen unter blauem Himmel">
+  <h1>Sommerblick</h1>
+  <p>Setz dich mitten in eine echte Sommerlandschaft und schau dich um. Rundum fotografiert, mit räumlicher Tiefe, leichtem Wind und Vogelstimmen.</p>
+  <button id="go">Mit VR-Brille starten</button>
+  <button id="mono">Ohne Brille ansehen</button>
+  <p id="msg" role="status"></p>
+  <div class="box"><h2>So geht's</h2><ul>
+    <li><b>Laden:</b> Beim ersten Mal wird pro Landschaft ein großes Foto geladen (rund 50 MB). Nimm dafür WLAN. Danach liegt es meist auf dem Handy bereit.</li>
+    <li><b>Umsehen:</b> Dreh den Kopf in jede Richtung, auch nach hinten und nach oben. Ein Drehstuhl ist ideal.</li>
+    <li><b>Zwei Orte:</b> eine Sommerwiese am See und ein grünes Hochland. Du wechselst im Menü.</li>
+    <li><b>Menü ohne Berühren:</b> ganz nach unten zu deinen Füßen schauen und den Blick auf „Menü“ ruhen lassen. Felder wählst du genauso aus.</li>
+    <li><b>Ohne Brille:</b> Handy bewegen oder mit dem Finger ziehen.</li>
+  </ul></div>
+  <div class="box"><h2>Gut zu wissen</h2><p style="margin:0">Du siehst dein Zimmer nicht, bleib also am besten sitzen. Diese App braucht keine Kamera. Fotos: <a href="https://polyhaven.com/a/meadow_2">Sergej Majboroda</a> sowie <a href="https://polyhaven.com/a/golden_gate_hills">Dimitrios Savva und Jarod Guest</a>, Poly Haven (CC0).</p></div>
+</div>
+<div id="vr"><canvas id="gl"></canvas></div>
+<div id="load"><div><span id="lt">Die Landschaft wird geladen …</span><div id="bar"><i></i></div></div></div>
+<div id="rot">Bitte das Handy quer drehen.<br>Dreht sich nichts? Ausrichtungssperre im Kontrollzentrum ausschalten.</div>
+<button id="quit">Beenden</button>
+<script type="module" src="js/landschaft.js"></script>
+</body>
+</html>
