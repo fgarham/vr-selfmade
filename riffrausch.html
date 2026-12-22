@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Riffrausch">
+<meta name="theme-color" content="#04283d">
+<title>VR-Selfmade · Riffrausch</title>
+<style>
+:root{--bg:#04283d;--ink:#f2fdff;--gold:#ffbe3d;--mut:#b5dbe4;--card:#07364f;--line:#14566f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+#setup{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) max(18px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 30px) max(18px,env(safe-area-inset-left))}
+a{color:var(--mut);font-size:14px;text-decoration:none}
+#hero{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:18px;display:block;margin:12px 0 14px;background:#0c5670}
+h1{font:800 44px/1 system-ui,sans-serif;margin:0 0 6px;color:var(--gold)}
+p{margin:0 0 14px;color:var(--mut)}
+button{font:600 17px/1.15 system-ui,sans-serif;border:0;border-radius:14px;padding:15px 16px;cursor:pointer;color:var(--ink);background:#0f5d77;min-height:52px;width:100%;margin:0 0 10px}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#go{background:var(--gold);color:#2b1c00;font-size:20px;min-height:62px}
+button:disabled{opacity:.55}
+#msg{min-height:22px;color:#ffd9a0;margin:4px 0 10px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:0 0 12px}
+.box h2{font-size:18px;margin:0 0 6px}ul{margin:0;padding-left:20px;color:var(--mut)}li{margin:4px 0}b{color:var(--ink)}
+#vr{position:fixed;inset:0;display:none;background:#000;touch-action:none}#gl{width:100%;height:100%;display:block}
+#rot,#load{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#031d2d;color:#fff;font-size:20px;padding:30px;z-index:5}
+#bar{width:min(300px,70vw);height:12px;border-radius:9px;background:#0c4259;overflow:hidden;margin:14px auto 0}#bar i{display:block;height:100%;width:0;background:var(--gold)}
+#quit{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;display:none;width:auto;background:var(--gold);color:#2b1c00;font-size:20px;padding:20px 30px}
+</style>
+</head>
+<body>
+<div id="setup">
+  <a href="./">← VR-Selfmade</a>
+  <img id="hero" src="riffrausch.jpg" alt="Türkisfarbener Fisch über einem Korallenriff">
+  <h1>Riffrausch</h1>
+  <p>Du bist ein Fisch im offenen Riff. Je länger du durchhältst, desto schneller zieht der Ozean an dir vorbei.</p>
+  <button id="go">Mit VR-Brille starten</button>
+  <button id="mono">Ohne Brille ansehen und spielen</button>
+  <p id="msg" role="status"></p>
+  <div class="box"><h2>So geht's</h2><ul>
+    <li><b>Lenken:</b> Dreh oder neige den Kopf nach links und rechts. Du schwimmst dorthin, wo du hinschaust. Leichtes Heben und Senken ändert die Tiefe.</li>
+    <li><b>Sammeln:</b> Leuchtendes Plankton gibt Punkte, Perlen viel mehr. Die Leuchtspur zeigt immer einen freien Weg.</li>
+    <li><b>Ausweichen:</b> Felsen, Quallen, Minen und Haie. Du hast drei Leben, eine Schutzblase fängt einen Treffer ab.</li>
+    <li><b>Mut lohnt sich:</b> Knapp vorbeischwimmen bringt Extrapunkte.</li>
+    <li><b>Menü ohne Berühren:</b> nach unten schauen und den Blick auf „Menü“ ruhen lassen. Felder wählst du genauso aus.</li>
+    <li><b>Ohne Brille:</b> Handy bewegen, mit dem Finger ziehen oder am Computer die Pfeiltasten nutzen.</li>
+  </ul></div>
+  <div class="box"><h2>Sicher spielen</h2><p style="margin:0">Du siehst dein Zimmer nicht. Spiel im Sitzen, am besten auf einem Stuhl mit Lehne. Wird dir flau, setz die Brille ab. In den Einstellungen kannst du das Tempo senken. Dieses Spiel braucht keine Kamera.</p></div>
+</div>
+<div id="vr"><canvas id="gl"></canvas></div>
+<div id="load"><div><span id="lt">Das Meer füllt sich …</span><div id="bar"><i></i></div></div></div>
+<div id="rot">Bitte das Handy quer drehen.<br>Dreht sich nichts? Ausrichtungssperre im Kontrollzentrum ausschalten.</div>
+<button id="quit">Beenden</button>
+<script type="module" src="js/ozean.js"></script>
+</body>
+</html>
