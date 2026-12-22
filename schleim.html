@@ -59,7 +59,7 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
 
   <div class="step">
     <h2>1 · Anlernen</h2>
-    <p>Einmalig: Zeig der App deinen Boden, andere Flächen und den Saugkopf. Halte das Handy dabei quer auf Augenhöhe.</p>
+    <p>Einmalig, ohne Brille: Halte das Handy quer auf Augenhöhe. <b>Finger aufs Bild halten und das Handy langsam bewegen</b> nimmt eine ganze Serie auf. Danach mit „Test“ prüfen.</p>
     <div class="row"><span class="pill" id="cntF">Boden: 0</span><span class="pill" id="cntO">Kein Boden: 0</span><span class="pill" id="cntD">Saugkopf: 0</span></div>
     <p></p>
     <button id="goTrain">Anlernen öffnen</button>
@@ -67,7 +67,7 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
 
   <div class="step">
     <h2>2 · Spielen</h2>
-    <p>Stell dich in den Raum, setz die Brille auf und schau dich um: Der Boden wird gescannt und füllt sich mit Schleim. Dann saug ihn weg. Ab 95 % ist die Station sauber.</p>
+    <p>Stell dich mitten in eine freie Fläche, setz die Brille auf und schau dich um: Der Boden rund um dich füllt sich mit Schleim. Saug ihn weg, ohne von der Stelle zu gehen. Ab 90 % ist die Station sauber. Noch nichts angelernt? Mit Daumen und Zeigefinger zusammen saugt auch deine Hand.</p>
     <p id="best" class="small"></p>
     <button class="big" id="goPlay">Spielen</button>
   </div>
@@ -79,7 +79,13 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
     <input type="range" id="height" min="140" max="210" step="1">
     <label for="fov">Kamerawinkel <b id="fovV"></b></label>
     <input type="range" id="fov" min="45" max="115" step="1">
-    <p class="small">Weitwinkel (Standard) etwa 64°, Ultra-Weitwinkel etwa 100°. Stimmt der Wert, bleibt das Raster im Spiel beim Kopfdrehen fest auf dem Boden.</p>
+    <p class="small">Weitwinkel (Standard) etwa 64°, Ultra-Weitwinkel etwa 100°. Im Spiel unter Menü → Raster prüfen: Es muss beim Kopfdrehen fest auf dem Boden liegen. Mit „Winkel −/+“ kannst du direkt in der Brille nachstellen.</p>
+    <label for="radius">Stationsgröße (Radius) <b id="radiusV"></b></label>
+    <input type="range" id="radius" min="0.8" max="3" step="0.1">
+    <p class="small">So weit reicht dein Sauger, ohne dass du gehst. Etwa 1,6 m passt für einen Dyson mit Rohr.</p>
+    <label for="lag">Bildverzögerung <b id="lagV"></b></label>
+    <input type="range" id="lag" min="0" max="200" step="5">
+    <p class="small">Schwimmt der Schleim beim schnellen Kopfdrehen hinterher, diesen Wert erhöhen; eilt er voraus, senken.</p>
     <label for="sens">Empfindlichkeit Saugkopf <b id="sensV"></b></label>
     <input type="range" id="sens" min="0" max="0.12" step="0.005">
     <p class="small">Höher = erkennt den Saugkopf seltener, aber sicherer.</p>
@@ -100,7 +106,7 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
 <div id="train">
   <video id="tv" playsinline muted autoplay></video>
   <canvas id="to"></canvas>
-  <div id="thint">Wähle unten, was du antippst, und tippe dann ins Bild.</div>
+  <div id="thint">Wähle unten die Art, dann Finger aufs Bild halten und das Handy langsam bewegen.</div>
   <div id="tbar">
     <button class="cF on" data-c="F">Boden</button>
     <button class="cO" data-c="O">Kein Boden</button>
@@ -123,332 +129,322 @@ const HAND_MODEL = window.VR_MODEL || 'https://storage.googleapis.com/mediapipe-
 const $ = id => document.getElementById(id);
 const PI = Math.PI, RAD = PI / 180;
 
-// ---------------- Einstellungen ----------------
-const DEF = {ipd:63, k1:0.24, k2:0.06, field:72, zoom:1, scrW:154.1, cam:'', height:178, fov:64, sens:0.03, sound:true, best:0};
+// ================= Einstellungen =================
+const DEF = {ipd:63, k1:0.24, k2:0.06, field:72, zoom:1, scrW:154.1, cam:'', height:178, fov:64, sens:0.03, sound:true, best:0, radius:1.6, lag:60, handVac:true};
 let S = {...DEF};
 try { Object.assign(S, JSON.parse(localStorage.getItem('vrDurchblick') || '{}')); } catch(e) {}
 S.zoom = 1;
 const save = () => { try { const o = JSON.parse(localStorage.getItem('vrDurchblick') || '{}'); localStorage.setItem('vrDurchblick', JSON.stringify({...o, ...S})); } catch(e) {} };
 const fmtT = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-const sliders = {height:v=>v+' cm', fov:v=>v+'°', sens:v=>(+v).toFixed(3), ipd:v=>v+' mm', k1:v=>Math.round(v*100)+' %', field:v=>v+' mm'};
+const sliders = {height:v=>v+' cm', fov:v=>v+'°', radius:v=>(+v).toFixed(1).replace('.', ',')+' m', lag:v=>v+' ms', sens:v=>(+v).toFixed(3), ipd:v=>v+' mm', k1:v=>Math.round(v*100)+' %', field:v=>v+' mm'};
 function showVals(){
   for (const k in sliders) { $(k).value = S[k]; $(k+'V').textContent = sliders[k](S[k]); }
   $('best').textContent = S.best ? 'Bestzeit pro Station: ' + fmtT(S.best) : '';
-  const c = cnt(); $('cntF').textContent = 'Boden: ' + c.F; $('cntO').textContent = 'Kein Boden: ' + c.O; $('cntD').textContent = 'Saugkopf: ' + c.D;
+  const c = cnt(), q = n => Math.round(n / 3); $('cntF').textContent = 'Boden: ' + q(c.F); $('cntO').textContent = 'Kein Boden: ' + q(c.O); $('cntD').textContent = 'Saugkopf: ' + q(c.D);
 }
 for (const k in sliders) $(k).addEventListener('input', e => { S[k] = +e.target.value; $(k+'V').textContent = sliders[k](S[k]); save(); });
 $('camSel').addEventListener('change', e => { S.cam = e.target.value; save(); });
 $('resetBest').addEventListener('click', () => { S.best = 0; save(); showVals(); });
-$('resetEx').addEventListener('click', () => { if ($('resetEx').dataset.sure) { EX.length = 0; saveEx(); delete $('resetEx').dataset.sure; $('resetEx').textContent = 'Angelerntes löschen'; showVals(); } else { $('resetEx').dataset.sure = 1; $('resetEx').textContent = 'Wirklich löschen?'; } });
+$('resetEx').addEventListener('click', () => { const b = $('resetEx'); if (b.dataset.sure) { EX.length = 0; saveEx(); delete b.dataset.sure; b.textContent = 'Angelerntes löschen'; showVals(); } else { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; } });
 
-// ---------------- Angelernte Beispiele ----------------
-// jedes Beispiel: {c:'F'|'O'|'D', v:Float32Array (L2-normiert)}
-const EX = [];
+// ================= Angelernte Beispiele =================
+const EX = [], MAXC = 240; // {c:'F'|'O'|'D', v:Float32Array}
 function loadEx(){
-  try {
-    for (const o of JSON.parse(localStorage.getItem('vrSchleimEx') || '[]')) {
-      const b = atob(o.e), v = new Float32Array(b.length);
-      for (let i = 0; i < b.length; i++) v[i] = ((b.charCodeAt(i) << 24) >> 24) / 127;
-      norm(v); EX.push({c:o.c, v});
-    }
-  } catch(e) {}
+  try { for (const o of JSON.parse(localStorage.getItem('vrSchleimEx') || '[]')) {
+    const b = atob(o.e), v = new Float32Array(b.length);
+    for (let i = 0; i < b.length; i++) v[i] = ((b.charCodeAt(i) << 24) >> 24) / 127;
+    EX.push({c:o.c, v:norm(v)});
+  } } catch(e) {}
 }
 function saveEx(){
-  try {
-    localStorage.setItem('vrSchleimEx', JSON.stringify(EX.map(x => {
-      let s = ''; for (const f of x.v) s += String.fromCharCode(Math.max(-127, Math.min(127, Math.round(f * 127))) & 255);
-      return {c:x.c, e:btoa(s)};
-    })));
-  } catch(e) { $('msg').textContent = 'Speicher voll: Angelerntes konnte nicht gespeichert werden.'; }
+  try { localStorage.setItem('vrSchleimEx', JSON.stringify(EX.map(x => {
+    let s = ''; for (const f of x.v) s += String.fromCharCode(Math.max(-127, Math.min(127, Math.round(f * 127))) & 255);
+    return {c:x.c, e:btoa(s)};
+  }))); } catch(e) { $('thint').textContent = 'Speicher voll – älteste Beispiele werden ersetzt.'; }
 }
+function addEx(c, v){ EX.push({c, v}); const same = EX.filter(x => x.c === c); if (same.length > MAXC) EX.splice(EX.indexOf(same[0]), 1); }
 function norm(v){ let s = 0; for (const f of v) s += f * f; s = Math.sqrt(s) || 1; for (let i = 0; i < v.length; i++) v[i] /= s; return v; }
-const cnt = () => ({F:EX.filter(x=>x.c==='F').length, O:EX.filter(x=>x.c==='O').length, D:EX.filter(x=>x.c==='D').length});
-// Ähnlichkeit je Klasse: Mittel der 3 besten Treffer (-1 = keine Beispiele)
-function scores(v){
+const cnt = () => { const o = {F:0, O:0, D:0}; for (const x of EX) o[x.c]++; return o; };
+function scores(v){ // Mittel der 3 besten Treffer je Klasse, -1 = keine Beispiele
   const best = {F:[], O:[], D:[]};
   for (const x of EX) {
     if (x.v.length !== v.length) continue;
     let s = 0; for (let i = 0; i < v.length; i++) s += v[i] * x.v[i];
-    const a = best[x.c]; a.push(s); if (a.length > 3) { a.sort((p, q) => q - p); a.length = 3; }
+    const a = best[x.c]; if (a.length < 3) a.push(s); else { let m = 0; for (let j = 1; j < 3; j++) if (a[j] < a[m]) m = j; if (s > a[m]) a[m] = s; }
   }
   const m = a => a.length ? a.reduce((p, q) => p + q, 0) / a.length : -1;
   return {F:m(best.F), O:m(best.O), D:m(best.D)};
 }
-function isFloor(s){
-  if (s.F < 0) return true;
-  if (s.O > -1) return s.F >= s.O && s.F >= s.D;
-  return s.F > 0.55 && s.F >= s.D;
-}
+function isFloor(s){ if (s.F < 0) return true; if (s.O > -1) return s.F >= s.O && s.F >= s.D; return s.F > 0.55 && s.F >= s.D; }
 const isDyson = s => s.D > 0.4 && s.D - Math.max(s.F, s.O) > S.sens;
 loadEx(); showVals();
 
-// ---------------- Kamera, Lage, Projektion ----------------
+// ================= Kamera, Lage, Projektion =================
 const video = $('cam'), tv = $('tv');
-let stream = null, curVideo = video;
-let ori = null, rotM = null, flip = 0;
-function onOri(e){ if (e.alpha == null && e.beta == null) return; ori = [e.alpha || 0, e.beta || 0, e.gamma || 0]; }
+let stream = null, curVideo = video, ori = null, flip = 0, B = null;
+const OH = []; // Verlauf der Lage für den Verzögerungsausgleich
+function onOri(e){ if (e.alpha == null && e.beta == null) return; ori = [e.alpha || 0, e.beta || 0, e.gamma || 0]; OH.push({t:performance.now(), o:ori}); if (OH.length > 60) OH.shift(); }
+function oriAt(t){ for (let i = OH.length - 1; i >= 0; i--) if (OH[i].t <= t) return OH[i].o; return OH.length ? OH[0].o : ori; }
+let oriOK = false;
 async function askOri(){
+  if (oriOK) return true;
   try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { if (await DeviceOrientationEvent.requestPermission() !== 'granted') return false; } } catch(e) { return false; }
-  addEventListener('deviceorientation', onOri); return true;
+  addEventListener('deviceorientation', onOri); return oriOK = true;
 }
-// Drehmatrix Gerät -> Welt (x Ost, y Nord, z oben), zeilenweise
-function rot(a, b, g){
+function rot(a, b, g){ // Gerät -> Welt (x Ost, y Nord, z oben), zeilenweise
   a *= RAD; b *= RAD; g *= RAD;
   const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
-  return [ca*cg - sa*sb*sg, -cb*sa, cg*sa*sb + ca*sg,
-          cg*sa + ca*sb*sg,  ca*cb, sa*sg - ca*cg*sb,
-          -cb*sg,            sb,    cb*cg];
+  return [ca*cg - sa*sb*sg, -cb*sa, cg*sa*sb + ca*sg, cg*sa + ca*sb*sg, ca*cb, sa*sg - ca*cg*sb, -cb*sg, sb, cb*cg];
 }
 const mv = (M, v) => [M[0]*v[0]+M[1]*v[1]+M[2]*v[2], M[3]*v[0]+M[4]*v[1]+M[5]*v[2], M[6]*v[0]+M[7]*v[1]+M[8]*v[2]];
 const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
 const scrAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
-let B = null; // {r,u,f,tx,ty,H}
-function basis(){
-  if (!ori) return B = null;
-  const R = rot(...ori);
+function basis(lag){
+  const o = lag ? oriAt(performance.now() - lag) : ori;
+  if (!o) return B = null;
+  const R = rot(...o);
   const mk = th => { th *= RAD; return {r:mv(R, [Math.cos(th), -Math.sin(th), 0]), u:mv(R, [Math.sin(th), Math.cos(th), 0])}; };
   let k = mk(scrAngle() + flip);
-  if (k.u[2] < -0.3) { flip = (flip + 180) % 360; k = mk(scrAngle() + flip); } // Bild-oben muss nach oben zeigen
+  if (k.u[2] < -0.3) { flip = (flip + 180) % 360; k = mk(scrAngle() + flip); } // Bild-oben zeigt immer nach oben
   const vw = curVideo.videoWidth || 16, vh = curVideo.videoHeight || 9, tx = Math.tan(S.fov * RAD / 2);
   return B = {r:k.r, u:k.u, f:mv(R, [0, 0, -1]), tx, ty:tx * vh / vw, H:Math.max(1, (S.height - 12) / 100), asp:vh / vw};
 }
 function ray(nx, ny){ const u = (nx - .5) * 2 * B.tx, v = (.5 - ny) * 2 * B.ty; return [0, 1, 2].map(i => B.f[i] + B.r[i] * u + B.u[i] * v); }
 function toFloor(nx, ny){ const d = ray(nx, ny); if (d[2] > -0.05) return null; const t = B.H / -d[2]; return {x:d[0] * t, y:d[1] * t, depth:t}; }
-function toImage(x, y){ const d = [x, y, -B.H], z = dot(d, B.f); if (z < 0.15) return null; return {x:.5 + dot(d, B.r) / z / B.tx / 2, y:.5 - dot(d, B.u) / z / B.ty / 2, depth:z}; }
-const PATCH = 0.34; // Bildausschnitt deckt ca. 34 cm Boden ab
-function roi(nx, ny, depth){
-  let h = depth ? PATCH / depth / (2 * B.ty) : 0.28; h = Math.max(0.1, Math.min(0.7, h));
+function toImage(x, y, z){ const d = [x, y, (z || 0) - B.H], q = dot(d, B.f); if (q < 0.15) return null; return {x:.5 + dot(d, B.r) / q / B.tx / 2, y:.5 - dot(d, B.u) / q / B.ty / 2, depth:q}; }
+const PATCH = 0.34; // ein Bildausschnitt zeigt ca. 34 cm Boden
+function roi(nx, ny, depth, scale){
+  let h = (depth ? PATCH / depth / (2 * B.ty) : 0.28) * (scale || 1); h = Math.max(0.1, Math.min(0.75, h));
   const w = Math.min(1, h * (B ? B.asp : 9 / 16));
   const cx = Math.max(w / 2, Math.min(1 - w / 2, nx)), cy = Math.max(h / 2, Math.min(1 - h / 2, ny));
   return {left:cx - w / 2, top:cy - h / 2, right:cx + w / 2, bottom:cy + h / 2};
 }
-
 async function openCam(el){
   if (stream) { el.srcObject = stream; try { await el.play(); } catch(e) {} return true; }
   if (!navigator.mediaDevices?.getUserMedia) { $('msg').textContent = 'Kamera nicht verfügbar. Öffne die Seite in Safari über https.'; return false; }
   const vc = S.cam ? {deviceId:{exact:S.cam}} : {facingMode:{ideal:'environment'}};
   try { stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{...vc, width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30}}}); }
-  catch(e) {
-    if (S.cam) { S.cam = ''; save(); return openCam(el); }
-    $('msg').textContent = 'Kein Kamerazugriff (' + (e.name || e) + '). Erlaube die Kamera in den Safari-Einstellungen.'; return false;
-  }
+  catch(e) { if (S.cam) { S.cam = ''; save(); return openCam(el); } $('msg').textContent = 'Kein Kamerazugriff (' + (e.name || e) + '). Erlaube die Kamera in den Safari-Einstellungen.'; return false; }
   el.srcObject = stream; try { await el.play(); } catch(e) {}
   listCams(); return true;
 }
 function closeCam(){ stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; tv.srcObject = null; }
 async function listCams(){
-  try {
-    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label);
-    if (!devs.length) return;
+  try { const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label); if (!devs.length) return;
     $('camSel').innerHTML = '<option value="">Rückkamera (Standard)</option>' + devs.map(d => `<option value="${d.deviceId.replace(/"/g,'')}">${d.label.replace(/[<>&]/g,'')}</option>`).join('');
-    $('camSel').value = S.cam || '';
-  } catch(e) {}
+    $('camSel').value = S.cam || ''; } catch(e) {}
 }
 
-// ---------------- Bilderkennung (Embeddings) ----------------
+// ================= Bilderkennung =================
 let lib = null, files = null, emb = null, embState = 'aus', embMs = 8;
 const grab = document.createElement('canvas'); grab.width = 512; grab.height = 288;
-const gctx = grab.getContext('2d', {willReadFrequently:false});
+const gctx = grab.getContext('2d');
 async function loadLib(){ if (!lib) { lib = await import(LIB + '/vision_bundle.mjs'); files = await lib.FilesetResolver.forVisionTasks(LIB + '/wasm'); } }
 async function loadEmb(){
-  if (emb) return true;
-  embState = 'lädt';
-  try {
-    await loadLib();
+  if (emb) return true; embState = 'lädt';
+  try { await loadLib();
     const opt = d => ({baseOptions:{modelAssetPath:EMB_MODEL, delegate:d}, runningMode:'IMAGE', l2Normalize:true, quantize:false});
     try { emb = await lib.ImageEmbedder.createFromOptions(files, opt('GPU')); } catch(e) { emb = await lib.ImageEmbedder.createFromOptions(files, opt('CPU')); }
     embState = 'bereit'; return true;
   } catch(e) { console.warn(e); embState = 'fehler'; return false; }
 }
-function snap(src){
-  const vw = src.videoWidth, vh = src.videoHeight; if (!vw) return false;
-  const W = 512, H = Math.round(512 * vh / vw); if (grab.height !== H) grab.height = H;
-  gctx.drawImage(src, 0, 0, W, H); return true;
-}
+function snap(src){ const vw = src.videoWidth, vh = src.videoHeight; if (!vw) return false; const H = Math.round(512 * vh / vw); if (grab.height !== H) grab.height = H; gctx.drawImage(src, 0, 0, 512, H); return true; }
 function embedROI(r){
   const t0 = performance.now();
-  try {
-    const res = emb.embed(grab, {regionOfInterest:r});
-    const f = res.embeddings[0].floatEmbedding; embMs = embMs * .8 + (performance.now() - t0) * .2;
-    return norm(Float32Array.from(f));
-  } catch(e) { console.warn(e); return null; }
+  try { const f = emb.embed(grab, {regionOfInterest:r}).embeddings[0].floatEmbedding; embMs = embMs * .8 + (performance.now() - t0) * .2; return norm(Float32Array.from(f)); }
+  catch(e) { console.warn(e); return null; }
 }
 
-// ---------------- Anlernen ----------------
+// ================= Anlernen =================
 const tr = $('train'), to = $('to'), tctx = to.getContext('2d');
-let tClass = 'F', tTest = false, tRun = false, marks = [], tGrid = [];
-const COL = {F:'#5be022', O:'#b8c2cc', D:'#ff8a2a'};
+let tClass = 'F', tTest = false, tRun = false, marks = [], tGrid = [], rec = null;
+const COL = {F:'#5be022', O:'#b8c2cc', D:'#ff8a2a'}, NAME = {F:'Boden', O:'Kein Boden', D:'Saugkopf'};
+const HINT = {F:'Boden: Finger halten und langsam über freie Bodenstellen fahren, nah und fern, hell und im Schatten.', O:'Kein Boden: Teppiche, Möbelfüße, Wände, deine Füße – alles ohne Schleim.', D:'Saugkopf: Finger auf der Düse halten und mit dem Handy drumherum gehen. Auch mit laufendem Sauger und aus der Spielhöhe.'};
 document.querySelectorAll('#tbar [data-c]').forEach(b => b.addEventListener('click', () => {
-  tClass = b.dataset.c; document.querySelectorAll('#tbar [data-c]').forEach(x => x.classList.toggle('on', x === b));
-  $('thint').textContent = {F:'Tippe auf freie Bodenstellen, auch in der Ferne und im Schatten.', O:'Tippe auf Teppiche, Möbel, Wände, Füße – alles, was kein Schleim bekommen soll.', D:'Tippe auf die Mitte des Saugkopfs. Fotografiere ihn aus vielen Richtungen und Abständen.'}[tClass];
+  tClass = b.dataset.c; document.querySelectorAll('#tbar [data-c]').forEach(x => x.classList.toggle('on', x === b)); $('thint').textContent = HINT[tClass];
 }));
 $('tTest').addEventListener('click', () => { tTest = !tTest; $('tTest').textContent = tTest ? 'Test an' : 'Test aus'; tGrid = []; });
-$('tUndo').addEventListener('click', () => { if (EX.length) { const x = EX.pop(); saveEx(); flash(x.c === 'F' ? 'Boden' : x.c === 'O' ? 'Kein Boden' : 'Saugkopf', 'entfernt'); } });
+$('tUndo').addEventListener('click', () => { // letzte Aufnahme (3 Varianten) entfernen
+  for (let i = 0; i < 3 && EX.length; i++) EX.pop(); saveEx(); status('Letzte Aufnahme entfernt');
+});
 $('tDone').addEventListener('click', closeTrain);
 $('goTrain').addEventListener('click', openTrain);
-function flash(a, b){ $('thint').textContent = a + ' ' + b + ' · Boden ' + cnt().F + ' · Kein Boden ' + cnt().O + ' · Saugkopf ' + cnt().D; }
+function status(t){ const c = cnt(); $('thint').textContent = t + ' · Boden ' + Math.round(c.F / 3) + ' · Kein Boden ' + Math.round(c.O / 3) + ' · Saugkopf ' + Math.round(c.D / 3); }
 async function openTrain(){
   $('msg').textContent = '';
-  const okO = await askOri();
-  curVideo = tv;
+  const okO = await askOri(); curVideo = tv;
   if (!await openCam(tv)) { curVideo = video; return; }
-  $('setup').style.display = 'none'; tr.style.display = 'block';
-  if (!okO) $('thint').textContent = 'Ohne Lagesensor wird die Größe geschätzt. Tippe trotzdem los.';
+  $('setup').style.display = 'none'; tr.style.display = 'block'; $('thint').textContent = HINT[tClass];
+  if (!okO) $('thint').textContent = 'Ohne Lagesensor wird die Größe geschätzt. Du kannst trotzdem anlernen.';
   tRun = true; requestAnimationFrame(tLoop);
   if (!await loadEmb()) $('thint').textContent = 'Bilderkennung konnte nicht geladen werden. Prüfe die Internetverbindung.';
 }
-function closeTrain(){ tRun = false; tr.style.display = 'none'; $('setup').style.display = 'block'; curVideo = video; closeCam(); showVals(); }
-// Position des Videos im Bildschirm (object-fit: contain)
-function vbox(){
-  const W = to.clientWidth, H = to.clientHeight, vw = tv.videoWidth || 16, vh = tv.videoHeight || 9, s = Math.min(W / vw, H / vh);
-  return {x:(W - vw * s) / 2, y:(H - vh * s) / 2, w:vw * s, h:vh * s};
+function closeTrain(){ tRun = false; rec = null; tr.style.display = 'none'; $('setup').style.display = 'block'; curVideo = video; closeCam(); saveEx(); showVals(); }
+function vbox(){ const W = to.clientWidth, H = to.clientHeight, vw = tv.videoWidth || 16, vh = tv.videoHeight || 9, s = Math.min(W / vw, H / vh); return {x:(W - vw * s) / 2, y:(H - vh * s) / 2, w:vw * s, h:vh * s}; }
+function tpos(e){ const b = vbox(), r = to.getBoundingClientRect(); return {nx:(e.clientX - r.left - b.x) / b.w, ny:(e.clientY - r.top - b.y) / b.h}; }
+function sample(nx, ny){ // eine Aufnahme = Ausschnitt in 3 Größen
+  if (nx < 0 || ny < 0 || nx > 1 || ny > 1 || !snap(tv)) return;
+  basis(0); const fp = B ? toFloor(nx, ny) : null;
+  let ok = 0;
+  for (const sc of [1, .8, 1.25]) { const R = roi(nx, ny, fp && fp.depth, sc), v = embedROI(R); if (v) { addEx(tClass, v); ok++; if (sc === 1) marks.push({R, c:tClass, t:performance.now()}); } }
+  if (ok) status(NAME[tClass] + ' gespeichert');
 }
 to.addEventListener('pointerdown', e => {
   if (!emb || !tv.videoWidth) { $('thint').textContent = embState === 'fehler' ? 'Bilderkennung nicht verfügbar. Prüfe die Internetverbindung und öffne das Anlernen neu.' : 'Bilderkennung lädt noch …'; return; }
-  const b = vbox(), r = to.getBoundingClientRect(), nx = (e.clientX - r.left - b.x) / b.w, ny = (e.clientY - r.top - b.y) / b.h;
-  if (nx < 0 || ny < 0 || nx > 1 || ny > 1) return;
-  basis(); const fp = B ? toFloor(nx, ny) : null;
-  const R = roi(nx, ny, fp && fp.depth);
-  if (!snap(tv)) return;
-  const v = embedROI(R); if (!v) return;
-  EX.push({c:tClass, v}); saveEx();
-  marks.push({R, c:tClass, t:performance.now()});
-  flash({F:'Boden', O:'Kein Boden', D:'Saugkopf'}[tClass], 'gespeichert');
+  to.setPointerCapture?.(e.pointerId);
+  rec = {...tpos(e), last:0};
 });
+to.addEventListener('pointermove', e => { if (rec) Object.assign(rec, tpos(e)); });
+for (const ev of ['pointerup', 'pointercancel']) to.addEventListener(ev, () => { if (rec) { rec = null; saveEx(); } });
 function tLoop(now){
   if (!tRun) return; requestAnimationFrame(tLoop);
+  if (rec && now - rec.last > 280) { rec.last = now; sample(rec.nx, rec.ny); }
   const dpr = Math.min(devicePixelRatio || 1, 2), W = to.clientWidth, H = to.clientHeight;
   if (to.width !== Math.round(W * dpr)) { to.width = Math.round(W * dpr); to.height = Math.round(H * dpr); }
   tctx.setTransform(dpr, 0, 0, dpr, 0, 0); tctx.clearRect(0, 0, W, H);
-  const b = vbox(); basis();
-  // Test: Raster klassifizieren (gleichmäßig verteilt über mehrere Bilder)
-  if (tTest && emb && EX.length && tv.videoWidth) {
+  const b = vbox(); basis(0);
+  if (tTest && emb && EX.length && tv.videoWidth && !rec && snap(tv)) {
     if (!tGrid.length) for (let y = 0; y < 5; y++) for (let x = 0; x < 7; x++) tGrid.push({nx:(x + .5) / 7, ny:(y + .5) / 5, s:null});
-    if (snap(tv)) {
-      const t0 = performance.now(); let i = (tLoop.i || 0);
-      while (performance.now() - t0 < 30) {
-        const g = tGrid[i % tGrid.length]; i++;
-        const fp = B ? toFloor(g.nx, g.ny) : null, v = embedROI(roi(g.nx, g.ny, fp && fp.depth));
-        if (v) g.s = scores(v);
-        if (i % tGrid.length === 0) break;
-      }
-      tLoop.i = i;
-    }
+    const t0 = performance.now(); let i = tLoop.i || 0;
+    do { const g = tGrid[i++ % tGrid.length], fp = B ? toFloor(g.nx, g.ny) : null, v = embedROI(roi(g.nx, g.ny, fp && fp.depth)); if (v) g.s = scores(v); } while (performance.now() - t0 < 25);
+    tLoop.i = i;
     for (const g of tGrid) if (g.s) {
-      const c = isDyson(g.s) ? 'D' : isFloor(g.s) ? 'F' : 'O';
-      tctx.fillStyle = COL[c]; tctx.globalAlpha = .55;
-      tctx.beginPath(); tctx.arc(b.x + g.nx * b.w, b.y + g.ny * b.h, Math.min(b.w, b.h) * .05, 0, 7); tctx.fill();
+      const c = isDyson(g.s) ? 'D' : isFloor(g.s) ? 'F' : 'O', x = b.x + g.nx * b.w, y = b.y + g.ny * b.h, r = Math.min(b.w, b.h) * .05;
+      tctx.globalAlpha = .6; tctx.fillStyle = COL[c]; tctx.beginPath(); tctx.arc(x, y, c === 'D' ? r * 1.4 : r, 0, 7); tctx.fill();
     }
     tctx.globalAlpha = 1;
   }
-  // Markierungen der letzten Antipper
-  marks = marks.filter(m => now - m.t < 1200);
-  for (const m of marks) {
-    tctx.strokeStyle = COL[m.c]; tctx.lineWidth = 4; tctx.globalAlpha = 1 - (now - m.t) / 1200;
-    tctx.strokeRect(b.x + m.R.left * b.w, b.y + m.R.top * b.h, (m.R.right - m.R.left) * b.w, (m.R.bottom - m.R.top) * b.h);
-  }
+  if (rec) { tctx.strokeStyle = COL[tClass]; tctx.lineWidth = 3; tctx.beginPath(); tctx.arc(b.x + rec.nx * b.w, b.y + rec.ny * b.h, 30 + 6 * Math.sin(now / 90), 0, 7); tctx.stroke(); }
+  marks = marks.filter(m => now - m.t < 900);
+  for (const m of marks) { tctx.strokeStyle = COL[m.c]; tctx.lineWidth = 4; tctx.globalAlpha = 1 - (now - m.t) / 900; tctx.strokeRect(b.x + m.R.left * b.w, b.y + m.R.top * b.h, (m.R.right - m.R.left) * b.w, (m.R.bottom - m.R.top) * b.h); }
   tctx.globalAlpha = 1;
 }
 
-// ---------------- Spielfeld (Karte um die Station) ----------------
-const RAD_M = 3, N = 256, CELL = 2 * RAD_M / N;
-const map = new Uint8Array(N * N * 4); // R: Boden-Sicherheit (128 unbekannt), G: Schleim, B: gesehen
-let mapDirty = true;
-function resetMap(){ for (let i = 0; i < N * N; i++) { map[i*4] = 128; map[i*4+1] = 255; map[i*4+2] = 0; map[i*4+3] = 255; } mapDirty = true; }
+// ================= Spielfeld (Karte um die Station) =================
+const N = 256, INNER = 0.35; // INNER: hier stehst du, kein Schleim
+let RADM = 1.6, CELL = 2 * RADM / N;
+const map = new Uint8Array(N * N * 4); // R: Boden-Sicherheit (128 = unbekannt), G: Schleim, B: gesehen, A: Glanz nach dem Saugen
+const cleaned = new Uint8Array(N * N);
+let growing = [], sparks = [], mapDirty = true;
+function resetMap(){
+  RADM = S.radius; CELL = 2 * RADM / N;
+  for (let i = 0; i < N * N; i++) { map[i*4] = 128; map[i*4+1] = 0; map[i*4+2] = 0; map[i*4+3] = 0; cleaned[i] = 0; }
+  growing = []; sparks = []; mapDirty = true;
+}
 function cellsAround(x, y, r, fn){
-  const cx = (x + RAD_M) / CELL, cy = (y + RAD_M) / CELL, rc = r / CELL;
+  const cx = (x + RADM) / CELL, cy = (y + RADM) / CELL, rc = r / CELL;
   for (let j = Math.max(0, Math.floor(cy - rc)); j <= Math.min(N - 1, Math.ceil(cy + rc)); j++)
     for (let i = Math.max(0, Math.floor(cx - rc)); i <= Math.min(N - 1, Math.ceil(cx + rc)); i++) {
       const dx = i + .5 - cx, dy = j + .5 - cy; if (dx * dx + dy * dy > rc * rc) continue;
-      const wx = (i + .5) * CELL - RAD_M, wy = (j + .5) * CELL - RAD_M; if (wx * wx + wy * wy > RAD_M * RAD_M) continue;
-      fn((j * N + i) * 4);
+      const wx = (i + .5) * CELL - RADM, wy = (j + .5) * CELL - RADM, rr = wx * wx + wy * wy;
+      if (rr > RADM * RADM || rr < INNER * INNER) continue;
+      fn(j * N + i, wx, wy);
     }
 }
+const cellOf = (x, y) => { const i = Math.floor((x + RADM) / CELL), j = Math.floor((y + RADM) / CELL); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
 function markFloor(x, y, floor){
-  cellsAround(x, y, 0.13, k => { const t = floor ? 255 : 0; map[k] = Math.round(map[k] + (t - map[k]) * .4); map[k+2] = 255; });
+  cellsAround(x, y, 0.13, c => {
+    const k = c * 4, t = floor ? 255 : 0; map[k] = Math.round(map[k] + (t - map[k]) * .4);
+    if (!map[k+2]) { map[k+2] = 255; if (!cleaned[c]) growing.push(c); }
+  });
   mapDirty = true;
 }
 let suckedNow = 0;
-function clean(x, y){ cellsAround(x, y, 0.13, k => { if (map[k+1] > 0) { if (map[k] > 150 && map[k+2]) suckedNow += map[k+1] / 255; map[k+1] = 0; } }); mapDirty = true; }
+const P = []; // Schleimtropfen, die zur Düse fliegen
+function clean(x, y, r, tgt){
+  cellsAround(x, y, r, (c, wx, wy) => {
+    const k = c * 4; if (cleaned[c]) return; cleaned[c] = 1;
+    if (map[k+1] > 40 && map[k] > 150) { suckedNow += map[k+1] / 255; if (P.length < 160 && Math.random() < .22) P.push({x:wx, y:wy, sx:wx, sy:wy, t0:performance.now(), tg:tgt, d:280 + Math.random() * 260}); }
+    map[k+1] = 0; map[k+3] = 255; sparks.push(c);
+  });
+  mapDirty = true;
+}
+function sweep(id, p, r, tgt){ // Linie von der letzten Position säubern, damit nichts übersprungen wird
+  const l = last[id];
+  if (l && performance.now() - l.t < 600) { const d = Math.hypot(p.x - l.x, p.y - l.y); if (d < 0.7) { const n = Math.max(1, Math.ceil(d / 0.04)); for (let i = 1; i <= n; i++) clean(l.x + (p.x - l.x) * i / n, l.y + (p.y - l.y) * i / n, r, tgt); } else clean(p.x, p.y, r, tgt); }
+  else clean(p.x, p.y, r, tgt);
+  last[id] = {x:p.x, y:p.y, t:performance.now()};
+}
+const last = {};
+function animMap(){
+  if (growing.length) { const nx = []; for (const c of growing) { const k = c * 4; if (cleaned[c]) continue; if (map[k] > 150) { map[k+1] = Math.min(255, map[k+1] + 14); if (map[k+1] < 255) nx.push(c); } else if (map[k] > 60) nx.push(c); } growing = nx; mapDirty = true; }
+  if (sparks.length) { const nx = []; for (const c of sparks) { const k = c * 4 + 3; map[k] = Math.max(0, map[k] - 7); if (map[k]) nx.push(c); } sparks = nx; mapDirty = true; }
+}
 function stats(){
   let fl = 0, cl = 0;
-  for (let k = 0; k < N * N * 4; k += 4) if (map[k+2] && map[k] > 150) { fl++; if (map[k+1] < 60) cl++; }
+  for (let c = 0; c < N * N; c++) { const k = c * 4; if (map[k+2] && map[k] > 150) { fl++; if (cleaned[c]) cl++; } }
   return {area:fl * CELL * CELL, pct:fl ? cl / fl * 100 : 0};
 }
 
-// ---------------- Spiel-Logik ----------------
-let running = false, gl, U = {}, vtex, utex, mtex, frameNo = 0;
-let track = null, lost = 99, scanIdx = 0, scanBest = null, pending = null;
-let tStart = 0, tEnd = 0, won = false, st = {area:0, pct:0}, menu = false, grid = false, msgT = 0, msgS = '';
+// ================= Spiel-Logik =================
+let running = false, gl, U = {}, frameNo = 0;
+let track = null, lost = 99, scanIdx = 0, pending = null, vac = null;
+let tStart = 0, tEnd = 0, won = false, st = {area:0, pct:0}, menu = false, grid = false, msgT = 0, msgS = '', mile = 0;
 function say(s){ msgS = s; msgT = performance.now(); }
 const SCAN = []; for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) SCAN.push([.1 + x * .16, .32 + y * .15]);
-function step(now){
+const inStation = f => { const r = f.x * f.x + f.y * f.y; return r < RADM * RADM && r > INNER * INNER; };
+function step(){
   if (!B) return;
-  if (!emb || embState !== 'bereit' || !snap(video)) { // ohne Erkennung: alles unter dem Horizont gilt als Boden
-    for (let k = 0; k < 8; k++) { const nx = Math.random(), ny = .2 + Math.random() * .8, f = toFloor(nx, ny); if (f && f.x * f.x + f.y * f.y < RAD_M * RAD_M) markFloor(f.x, f.y, true); }
+  if (!emb || embState !== 'bereit' || !snap(video)) { // ohne Erkennung: alles unter dem Horizont ist Boden
+    for (let k = 0; k < 10; k++) { const f = toFloor(Math.random(), .15 + Math.random() * .85); if (f && inStation(f)) markFloor(f.x, f.y, true); }
     return;
   }
-  const budget = 16, t0 = performance.now(), haveD = cnt().D > 0;
+  const t0 = performance.now(), budget = 11, c = cnt();
   // 1) Saugkopf verfolgen oder suchen
-  if (haveD) {
-    let cands = [];
+  if (c.D) {
+    const cands = [];
     if (track && lost < 5) {
       for (const [dx, dy] of [[0,0],[.12,0],[-.12,0],[0,.12],[0,-.12],[.09,.09],[-.09,.09],[.09,-.09],[-.09,-.09]]) {
         const p = toImage(track.x + dx, track.y + dy); if (p && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1) cands.push({x:track.x + dx, y:track.y + dy, im:p});
       }
-    } else {
-      for (let k = 0; k < 6; k++) { const [nx, ny] = SCAN[scanIdx++ % SCAN.length]; const f = toFloor(nx, ny); if (f) cands.push({x:f.x, y:f.y, im:{x:nx, y:ny, depth:f.depth}}); }
-    }
-    let hits = [];
-    for (const c of cands) {
-      if (performance.now() - t0 > budget * .75) break;
-      const v = embedROI(roi(c.im.x, c.im.y, c.im.depth)); if (!v) continue;
-      const s = scores(v); c.m = s.D - Math.max(s.F, s.O);
-      if (isDyson(s)) hits.push(c);
+    } else for (let k = 0; k < 5; k++) { const [nx, ny] = SCAN[scanIdx++ % SCAN.length], f = toFloor(nx, ny); if (f) cands.push({x:f.x, y:f.y, im:{x:nx, y:ny, depth:f.depth}}); }
+    const hits = [];
+    for (const cd of cands) {
+      if (performance.now() - t0 > budget * .7) break;
+      const v = embedROI(roi(cd.im.x, cd.im.y, cd.im.depth)); if (!v) continue;
+      const s = scores(v); cd.m = s.D - Math.max(s.F, s.O); if (isDyson(s)) hits.push(cd);
     }
     if (hits.length) {
       let wx = 0, wy = 0, ws = 0; for (const h of hits) { const w = h.m + .05; wx += h.x * w; wy += h.y * w; ws += w; }
       const p = {x:wx / ws, y:wy / ws};
-      if (track && lost < 5) {
-        const d = Math.hypot(p.x - track.x, p.y - track.y);
-        if (d < 0.6) { const n = Math.max(1, Math.ceil(d / 0.04)); for (let i = 1; i <= n; i++) clean(track.x + (p.x - track.x) * i / n, track.y + (p.y - track.y) * i / n); }
-        track = p; lost = 0;
-      } else if (pending && Math.hypot(p.x - pending.x, p.y - pending.y) < 0.3) { track = p; lost = 0; pending = null; clean(p.x, p.y); }
+      if (track && lost < 5) { track = {x:track.x + (p.x - track.x) * .7, y:track.y + (p.y - track.y) * .7}; lost = 0; sweep('vac', track, 0.14, {vac:1}); }
+      else if (pending && Math.hypot(p.x - pending.x, p.y - pending.y) < 0.3) { track = p; lost = 0; pending = null; delete last.vac; sweep('vac', track, 0.14, {vac:1}); }
       else pending = p;
-    } else if (track) { lost++; if (lost >= 5) track = null; }
+    } else if (track) { lost++; if (lost >= 5) { track = null; } }
   }
-  // 2) Boden scannen mit der restlichen Zeit
-  let n = 0;
-  while (performance.now() - t0 < budget || n === 0) {
-    n++; if (n > 12) break;
-    const nx = .05 + Math.random() * .9, ny = .2 + Math.random() * .78, f = toFloor(nx, ny);
-    if (!f || f.x * f.x + f.y * f.y > RAD_M * RAD_M) continue;
-    if (vacHit(nx, ny)) continue;
-    if (!cnt().F) { markFloor(f.x, f.y, true); continue; }
-    const v = embedROI(roi(nx, ny, f.depth)); if (!v) continue;
-    markFloor(f.x, f.y, isFloor(scores(v)));
+  // 2) Boden scannen: bevorzugt Stellen, die noch unbekannt sind
+  let n = 0, tries = 0;
+  while ((performance.now() - t0 < budget || n === 0) && tries < 40) {
+    tries++;
+    const nx = .04 + Math.random() * .92, ny = .15 + Math.random() * .83, f = toFloor(nx, ny);
+    if (!f || !inStation(f) || vacHit(nx, ny)) continue;
+    const cc = cellOf(f.x, f.y); if (cc < 0) continue;
+    if (map[cc*4+2] && Math.abs(map[cc*4] - 128) > 80 && Math.random() > .08) continue;
+    n++;
+    if (!c.F) { markFloor(f.x, f.y, true); continue; }
+    const v = embedROI(roi(nx, ny, f.depth)); if (v) markFloor(f.x, f.y, isFloor(scores(v)));
   }
 }
-let vac = null; // Saugkopf im Bild (für die Schleim-Aussparung)
-function vacHit(nx, ny){ if (!vac) return false; const dx = (nx - vac.x) / vac.rx, dy = (ny - vac.y) / vac.ry; return dx * dx + dy * dy < 1 || (ny > vac.y && Math.abs(nx - vac.x) < vac.rx * .45); }
+function vacHit(nx, ny){ if (!vac) return false; const dx = (nx - vac.x) / vac.rx, dy = (ny - vac.y) / vac.ry; return dx * dx + dy * dy < 1 || (ny > vac.y && Math.abs(nx - vac.x) < vac.rx * .22); }
 
-// ---------------- Ton ----------------
+// ================= Ton =================
 let ac = null, noiseG = null;
 function audio(){
-  if (ac || !S.sound) return; try {
+  if (ac) return; try {
     ac = new (window.AudioContext || window.webkitAudioContext)();
     const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     const src = ac.createBufferSource(); src.buffer = buf; src.loop = true;
-    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 1.4;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 480; bp.Q.value = 1.6;
     noiseG = ac.createGain(); noiseG.gain.value = 0; src.connect(bp).connect(noiseG).connect(ac.destination); src.start();
   } catch(e) { ac = null; }
 }
-function slurp(on){ if (!noiseG) return; noiseG.gain.setTargetAtTime(on && S.sound ? .22 : 0, ac.currentTime, on ? .03 : .12); }
-function chime(){ if (!ac || !S.sound) return; const t = ac.currentTime; [523, 659, 784, 1046].forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + i * .12); g.gain.linearRampToValueAtTime(.18, t + i * .12 + .02); g.gain.exponentialRampToValueAtTime(.001, t + i * .12 + .5); o.connect(g).connect(ac.destination); o.start(t + i * .12); o.stop(t + i * .12 + .6); }); }
+function slurp(on){ if (noiseG) noiseG.gain.setTargetAtTime(on && S.sound ? .2 : 0, ac.currentTime, on ? .03 : .1); }
+function tone(fs, gap, len, vol){ if (!ac || !S.sound) return; const t = ac.currentTime; fs.forEach((f, i) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t + i * gap); g.gain.linearRampToValueAtTime(vol || .16, t + i * gap + .015); g.gain.exponentialRampToValueAtTime(.001, t + i * gap + (len || .4)); o.connect(g).connect(ac.destination); o.start(t + i * gap); o.stop(t + i * gap + (len || .4) + .05); }); }
+function blop(){ if (!ac || !S.sound) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(320 + Math.random() * 200, t); o.frequency.exponentialRampToValueAtTime(900, t + .08); g.gain.setValueAtTime(.08, t); g.gain.exponentialRampToValueAtTime(.001, t + .12); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + .14); }
 
-// ---------------- Hände (Menü) ----------------
-let hands = null, hres = [], lastVT = -1, cursor = {x:.5, y:.5, on:false, pinch:false};
+// ================= Hände: Menü und Handsauger =================
+let hands = null, hres = [], lastVT = -1, cursor = {x:.5, y:.5, on:false, pinch:false}, handSuck = false;
 async function loadHands(){ try { await loadLib(); const o = d => ({baseOptions:{modelAssetPath:HAND_MODEL, delegate:d}, runningMode:'VIDEO', numHands:2});
   try { hands = await lib.HandLandmarker.createFromOptions(files, o('GPU')); } catch(e) { hands = await lib.HandLandmarker.createFromOptions(files, o('CPU')); } } catch(e) { console.warn(e); } }
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -456,60 +452,75 @@ function vis(){ const vw = video.videoWidth || 16, vh = video.videoHeight || 9, 
 function trackHands(now){
   if (!hands || video.readyState < 2 || video.currentTime === lastVT) return; lastVT = video.currentTime;
   let r; try { r = hands.detectForVideo(video, now); } catch(e) { return; }
-  hres = r.landmarks || []; if (!hres.length) { cursor.on = false; cursor.pinch = false; return; }
+  hres = r.landmarks || []; if (!hres.length) { cursor.on = false; cursor.pinch = false; handSuck = false; return; }
   const [vx, vy] = vis(); let best = hres[0], bR = 9;
   for (const h of hres) { const q = d2(h[4], h[8]) / Math.max(d2(h[0], h[5]), 1e-3); if (q < bR) { bR = q; best = h; } }
   const mx = .5 + ((best[4].x + best[8].x) / 2 - .5) / vx, my = .5 + ((best[4].y + best[8].y) / 2 - .5) / vy;
-  const k = cursor.on ? .5 : 1; cursor.x += (mx - cursor.x) * k; cursor.y += (my - cursor.y) * k; cursor.on = true;
+  const k = cursor.on ? .55 : 1; cursor.x += (mx - cursor.x) * k; cursor.y += (my - cursor.y) * k; cursor.on = true;
   const pin = cursor.pinch ? bR < .55 : bR < .33;
-  if (pin && !cursor.pinch) { cursor.pinch = true; press(); } else if (!pin) cursor.pinch = false;
+  if (pin && !cursor.pinch) { cursor.pinch = true; press(); } else if (!pin) { cursor.pinch = false; handSuck = false; delete last.hand; }
 }
-const BTN = [{id:'station', t:'Neue Station', x:.32, y:.42}, {id:'grid', t:'Raster', x:.68, y:.42}, {id:'sound', t:'Ton', x:.32, y:.58}, {id:'end', t:'Ende', x:.68, y:.58}];
-const MENU = {id:'menu', t:'Menü', x:.5, y:.8}, BW = .3, BH = .12, MW = .16;
-const hit = b => Math.abs(cursor.x - b.x) < (b === MENU ? MW : BW) / 2 && Math.abs(cursor.y - b.y) < BH / 2;
-function press(){ const h = [MENU, ...(menu ? BTN : [])].find(hit); if (h) act(h.id); else menu = false; }
-function newStation(){ resetMap(); track = null; lost = 99; pending = null; tStart = tEnd = 0; won = false; st = {area:0, pct:0}; say('Neue Station: schau dich um'); }
+const BTN = [{id:'station', t:'Neustart', x:.275, y:.42}, {id:'grid', t:'Raster', x:.425, y:.42}, {id:'fovm', t:'Winkel −', x:.575, y:.42}, {id:'fovp', t:'Winkel +', x:.725, y:.42},
+             {id:'hand', t:'Handsauger', x:.275, y:.56}, {id:'sound', t:'Ton', x:.425, y:.56}, {id:'close', t:'Zurück', x:.575, y:.56}, {id:'end', t:'Ende', x:.725, y:.56}];
+const MENU = {id:'menu', t:'Menü', x:.5, y:.8}, BW = .145, BH = .12;
+const hit = b => Math.abs(cursor.x - b.x) < BW / 2 && Math.abs(cursor.y - b.y) < BH / 2;
+function press(){ const h = [MENU, ...(menu ? BTN : [])].find(hit); if (h) { act(h.id); return; } if (menu) { menu = false; return; } if (S.handVac) handSuck = true; }
+function newStation(){ resetMap(); track = null; lost = 99; pending = null; tStart = tEnd = 0; won = false; mile = 0; st = {area:0, pct:0}; P.length = 0; for (const k in last) delete last[k]; say('Schau dich um – der Boden wird gescannt'); }
 function act(id){
   if (id === 'menu') { menu = !menu; return; }
+  if (id === 'fovm' || id === 'fovp') { S.fov = Math.max(40, Math.min(120, S.fov + (id === 'fovp' ? 2 : -2))); save(); say('Kamerawinkel ' + S.fov + '°'); return; }
   menu = false;
   if (id === 'station') newStation();
-  if (id === 'grid') { grid = !grid; say(grid ? 'Raster an: Es muss beim Kopfdrehen fest liegen' : 'Raster aus'); }
-  if (id === 'sound') { S.sound = !S.sound; save(); if (S.sound) audio(); slurp(false); say(S.sound ? 'Ton an' : 'Ton aus'); }
+  if (id === 'grid') { grid = !grid; say(grid ? 'Raster: muss beim Kopfdrehen fest liegen' : 'Raster aus'); }
+  if (id === 'hand') { S.handVac = !S.handVac; save(); say(S.handVac ? 'Handsauger an: Finger zusammen = saugen' : 'Handsauger aus'); }
+  if (id === 'sound') { S.sound = !S.sound; save(); slurp(false); say(S.sound ? 'Ton an' : 'Ton aus'); }
   if (id === 'end') stop();
 }
 
-// ---------------- Oberfläche (pro Auge gleich) ----------------
+// ================= Oberfläche (für beide Augen gleich) =================
 const ui = document.createElement('canvas'); ui.width = ui.height = 768; const g = ui.getContext('2d');
 function rr(x, y, w, h, r){ g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
-function pill(text, y, bg, fg, size){ const W = ui.width; g.font = `700 ${size || 28}px system-ui,sans-serif`; const w = g.measureText(text).width + 44; rr(W / 2 - w / 2, y * W - 25, w, 50, 25); g.fillStyle = bg; g.fill(); g.fillStyle = fg; g.fillText(text, W / 2, y * W + 1); }
-function button(b, on, w){ const W = ui.width, a = cursor.on && hit(b); rr((b.x - w / 2) * W, (b.y - BH / 2) * W, w * W, BH * W, 18); g.fillStyle = a ? 'rgba(255,122,26,.95)' : on ? 'rgba(91,224,34,.85)' : 'rgba(13,26,11,.8)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(238,247,230,.6)'; g.stroke(); g.fillStyle = a ? '#1b0d02' : '#eef7e6'; g.font = '700 26px system-ui,sans-serif'; g.fillText(b.t, b.x * W, b.y * W + 1); }
+function pill(text, y, bg, fg, size){ const W = ui.width; g.font = `700 ${size || 28}px system-ui,sans-serif`; const w = g.measureText(text).width + 44, h = (size || 28) * 1.8; rr(W / 2 - w / 2, y * W - h / 2, w, h, h / 2); g.fillStyle = bg; g.fill(); g.fillStyle = fg; g.fillText(text, W / 2, y * W + 1); }
+function button(b, on){ const W = ui.width, a = cursor.on && hit(b); rr((b.x - BW / 2) * W, (b.y - BH / 2) * W, BW * W, BH * W, 16); g.fillStyle = a ? 'rgba(255,122,26,.95)' : on ? 'rgba(91,224,34,.85)' : 'rgba(13,26,11,.82)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(238,247,230,.6)'; g.stroke(); g.fillStyle = a || on ? '#0d1a0b' : '#eef7e6'; g.font = `700 ${b.t.length > 8 ? 19 : 23}px system-ui,sans-serif`; g.fillText(b.t, b.x * W, b.y * W + 1); }
+function bar(pct, y){ const W = ui.width, w = .36 * W, x = W / 2 - w / 2; rr(x, y * W, w, 12, 6); g.fillStyle = 'rgba(13,26,11,.7)'; g.fill(); rr(x, y * W, Math.max(12, w * pct / 100), 12, 6); g.fillStyle = pct >= 90 ? '#ffd23f' : '#7be33a'; g.fill(); }
 function drawUI(now){
   const W = ui.width; g.clearRect(0, 0, W, W); g.textAlign = 'center'; g.textBaseline = 'middle';
+  // Schleimtropfen, die zum Sauger fliegen
+  if (B && P.length) {
+    const [vx, vy] = vis();
+    for (let i = P.length - 1; i >= 0; i--) {
+      const q = P[i], k = (now - q.t0) / q.d; if (k >= 1) { P.splice(i, 1); continue; }
+      const tg = q.tg.vac ? (track || {x:q.sx, y:q.sy}) : q.tg, e = k * k;
+      const x = q.sx + (tg.x - q.sx) * e, y = q.sy + (tg.y - q.sy) * e, z = Math.sin(k * PI) * .12 + (q.tg.vac ? .05 : .25) * e;
+      const im = toImage(x, y, z); if (!im) continue;
+      const cx = (.5 + (im.x - .5) / vx) * W, cy = (.5 + (im.y - .5) / vy) * W, rad = Math.max(2, .024 * (1 - k * .6) / im.depth / (2 * B.ty) * W);
+      g.fillStyle = 'rgba(123,227,58,.9)'; g.beginPath(); g.arc(cx, cy, rad, 0, 7); g.fill();
+      g.fillStyle = 'rgba(230,255,200,.8)'; g.beginPath(); g.arc(cx - rad * .3, cy - rad * .3, rad * .3, 0, 7); g.fill();
+    }
+  }
   const el = tStart ? ((tEnd || now) - tStart) / 1000 : 0;
-  let head = Math.round(st.pct) + ' % sauber';
-  if (tStart) head += '  ·  ' + fmtT(el);
-  if (S.best) head += '  ·  Best ' + fmtT(S.best);
-  pill(head, .2, 'rgba(13,26,11,.75)', '#eef7e6');
-  let sub = '';
+  let head = Math.round(st.pct) + ' % sauber' + (tStart ? '   ' + fmtT(el) : '') + (S.best ? '   Best ' + fmtT(S.best) : '');
+  pill(head, .19, 'rgba(13,26,11,.78)', '#eef7e6'); bar(st.pct, .225);
+  let sub = '', hot = false;
   if (!B) sub = 'Warte auf Lagesensor …';
   else if (embState === 'lädt') sub = 'Bilderkennung lädt …';
-  else if (embState === 'fehler') sub = 'Bilderkennung nicht verfügbar';
-  else if (!cnt().D) sub = 'Saugkopf zuerst anlernen';
+  else if (track) { sub = 'Saugkopf erkannt'; hot = true; }
+  else if (handSuck) { sub = 'Handsauger'; hot = true; }
   else if (st.area < 1) sub = 'Schau dich um: Boden wird gescannt';
-  else if (track) sub = 'Saugkopf erkannt';
-  if (sub) pill(sub, .27, track ? 'rgba(255,122,26,.9)' : 'rgba(13,26,11,.6)', track ? '#1b0d02' : '#cfe8c0', 22);
-  if (won) pill('Station sauber!  ' + fmtT((tEnd - tStart) / 1000), .5, 'rgba(123,227,58,.95)', '#0d1a0b', 34);
-  if (msgS && now - msgT < 2200) pill(msgS, .68, 'rgba(255,122,26,.92)', '#1b0d02', 24);
-  if (menu) { rr(.12 * W, .33 * W, .76 * W, .34 * W, 28); g.fillStyle = 'rgba(13,26,11,.55)'; g.fill(); for (const b of BTN) button(b, (b.id === 'grid' && grid) || (b.id === 'sound' && S.sound), BW); }
-  button(MENU, menu, MW);
+  else if (!cnt().D && embState === 'bereit') sub = 'Saugkopf nicht angelernt – Handsauger nutzen';
+  if (sub) pill(sub, .28, hot ? 'rgba(255,122,26,.92)' : 'rgba(13,26,11,.62)', hot ? '#1b0d02' : '#cfe8c0', 21);
+  if (won) { pill('Station sauber!', .44, 'rgba(255,210,63,.96)', '#0d1a0b', 40); pill(fmtT((tEnd - tStart) / 1000) + (S.best === Math.round((tEnd - tStart) / 1000) ? '  ·  Bestzeit!' : ''), .54, 'rgba(13,26,11,.8)', '#ffd23f', 28); }
+  if (msgS && now - msgT < 2200) pill(msgS, .68, 'rgba(255,122,26,.92)', '#1b0d02', 22);
+  if (menu) { rr(.18 * W, .33 * W, .64 * W, .32 * W, 26); g.fillStyle = 'rgba(13,26,11,.55)'; g.fill(); for (const b of BTN) button(b, (b.id === 'grid' && grid) || (b.id === 'sound' && S.sound) || (b.id === 'hand' && S.handVac)); }
+  button(MENU, menu);
   if (cursor.on) { const x = cursor.x * W, y = cursor.y * W; g.beginPath(); g.arc(x, y, cursor.pinch ? 12 : 20, 0, 7); g.fillStyle = cursor.pinch ? '#ff7a1a' : 'rgba(255,255,255,.25)'; g.fill(); g.lineWidth = 4; g.strokeStyle = cursor.pinch ? '#fff' : '#ff7a1a'; g.stroke(); }
 }
 
-// ---------------- WebGL ----------------
+// ================= WebGL =================
 const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
 const FS = `precision highp float;
-uniform vec2 uRes,uVis;uniform float uPx,uIpd,uK1,uK2,uField,uT,uHasV,uH,uR,uGrid,uHasB;
-uniform mat3 uM;uniform vec4 uVac;uniform sampler2D uVid,uUI,uMap;
+uniform vec2 uRes,uVis;uniform float uPx,uIpd,uK1,uK2,uField,uT,uHasV,uH,uR,uIn,uGrid,uHasB;
+uniform mat3 uM;uniform vec4 uVac;uniform vec3 uTrk;uniform sampler2D uVid,uUI,uMap;
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
 float fbm(vec2 p){return .55*vn(p)+.3*vn(p*2.13+7.1)+.15*vn(p*4.37+3.3);}
@@ -526,22 +537,29 @@ void main(){
     if(d.z<-.02){
       vec2 w=d.xy*(uH/-d.z);float rr=length(w);
       vec4 m=texture2D(uMap,w/(2.*uR)+.5);
-      float fl=smoothstep(.56,.72,m.r)*step(.5,m.b);
+      float fl=smoothstep(.56,.72,m.r)*step(.5,m.b)*smoothstep(uIn,uIn+.08,rr)*step(rr,uR);
       vec2 dv=(v-uVac.xy)/max(uVac.zw,vec2(1e-3));
-      float vac=uVac.z>0.?(1.-smoothstep(.75,1.,length(dv)))+(v.y>uVac.y&&abs(v.x-uVac.x)<uVac.z*.45?1.:0.):0.;
-      float n=fbm(w*2.6+vec2(uT*.035,uT*.02));
-      float th=m.g*fl*(.7+.6*n)*(1.-smoothstep(uR-.25,uR,rr));
-      float a=smoothstep(.28,.5,th)*(1.-clamp(vac,0.,1.));
-      float n2=fbm(w*2.6+vec2(.05,0.)+vec2(uT*.035,uT*.02));
-      vec3 sc=mix(vec3(.08,.36,.03),vec3(.5,.98,.16),smoothstep(.25,.8,n));
-      float spec=pow(clamp(1.-abs(n2-n)*40.,0.,1.),8.)*.35+pow(clamp(1.-abs(n-.6)*7.,0.,1.),10.)*.35;
-      vec2 c=floor(w*10.),q=fract(w*10.)-.5;float hb=h21(c);
-      vec2 o=(vec2(h21(c+1.7),h21(c+3.1))-.5)*.5;float bl=length(q-o),br=.08+.12*h21(c+5.);
-      float bub=hb>.82?smoothstep(br,br-.03,bl)*.25+smoothstep(.03,.0,abs(bl-br+.02))*.6:0.;
-      sc+=spec+bub*vec3(.8,1.,.6);
-      col=mix(col,sc,a*.9);
-      col=mix(col,col*vec3(.75,1.,.7),smoothstep(.2,.35,th)*(1.-a)*.4);
-      if(uGrid>.5){vec2 gl2=abs(fract(w/.5+.5)-.5)*.5;float ln=1.-smoothstep(.0,.012*(1.+length(w)*.4),min(gl2.x,gl2.y));
+      float vac=uVac.z>0.?clamp((1.-smoothstep(.75,1.,length(dv)))+(v.y>uVac.y&&abs(v.x-uVac.x)<uVac.z*.22?1.:0.),0.,1.):0.;
+      vec2 fw=w*2.6+vec2(uT*.035,uT*.02);
+      float n=fbm(fw),nx=fbm(fw+vec2(.06,0.)),ny=fbm(fw+vec2(0.,.06));
+      float th=m.g*fl*(.65+.7*n)*(1.-smoothstep(uR-.18,uR,rr));
+      float a=smoothstep(.26,.48,th)*(1.-vac);
+      vec3 nrm=normalize(vec3((n-nx)*9.,(n-ny)*9.,1.));
+      float li=clamp(dot(nrm,normalize(vec3(.3,.5,.8))),0.,1.);
+      vec3 sc=mix(vec3(.06,.32,.02),vec3(.46,.96,.14),smoothstep(.2,.85,n))*(.6+.55*li);
+      float spec=pow(clamp(dot(reflect(vec3(0.,0.,-1.),nrm),normalize(vec3(-.2,-.4,.9))),0.,1.),24.)*.9;
+      vec2 c=floor(w*11.+uT*.05),q=fract(w*11.+uT*.05)-.5;float hb=h21(c);
+      vec2 o=(vec2(h21(c+1.7),h21(c+3.1))-.5)*.45;float bl=length(q-o),br=.07+.1*h21(c+5.);
+      float bub=hb>.85?smoothstep(br,br-.03,bl)*.2+smoothstep(.035,.0,abs(bl-br+.02))*.55:0.;
+      sc+=spec*vec3(.9,1.,.8)+bub*vec3(.8,1.,.6);
+      sc=mix(sc,vec3(.04,.18,.01),smoothstep(.5,.25,th)*.6);
+      col=mix(col,sc,a*.92);
+      col=mix(col,col*vec3(.78,1.,.72),smoothstep(.12,.3,th)*(1.-a)*.45);
+      float sp=m.a*fl*(1.-vac);
+      vec2 gc=floor(w*30.),gq=fract(w*30.)-.5;float gl2=pow(h21(gc+floor(uT*10.)),12.)*smoothstep(.35,.05,length(gq));
+      col+=sp*(vec3(.25,.3,.15)*.35+gl2*vec3(1.,1.,.8)*.9);
+      if(uTrk.z>0.){float dr=abs(length(w-uTrk.xy)-.17);col=mix(col,vec3(1.,.55,.12),(1.-smoothstep(.0,.025,dr))*.85*uTrk.z);}
+      if(uGrid>.5){vec2 gg=abs(fract(w/.5+.5)-.5)*.5;float ln=1.-smoothstep(.0,.012*(1.+rr*.4),min(gg.x,gg.y));
         float ring=1.-smoothstep(0.,.03,abs(rr-uR));col=mix(col,vec3(1.,.95,.3),max(ln*.8,ring));}
     }
   }
@@ -550,34 +568,43 @@ void main(){
 }`;
 function initGL(){
   if (gl) return;
-  gl = $('gl').getContext('webgl', {antialias:false, alpha:false});
-  if (!gl) throw new Error('WebGL fehlt');
+  gl = $('gl').getContext('webgl', {antialias:false, alpha:false}); if (!gl) throw new Error('WebGL fehlt');
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
   const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
   const a = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  for (const n of ['uRes','uVis','uPx','uIpd','uK1','uK2','uField','uT','uHasV','uH','uR','uGrid','uHasB','uM','uVac','uVid','uUI','uMap']) U[n] = gl.getUniformLocation(pr, n);
+  for (const n of ['uRes','uVis','uPx','uIpd','uK1','uK2','uField','uT','uHasV','uH','uR','uIn','uGrid','uHasB','uM','uVac','uTrk','uVid','uUI','uMap']) U[n] = gl.getUniformLocation(pr, n);
   const mk = unit => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,255])); return t; };
-  vtex = mk(0); utex = mk(1); mtex = mk(2);
-  gl.uniform1i(U.uVid, 0); gl.uniform1i(U.uUI, 1); gl.uniform1i(U.uMap, 2);
+  mk(0); mk(1); mk(2); gl.uniform1i(U.uVid, 0); gl.uniform1i(U.uUI, 1); gl.uniform1i(U.uMap, 2);
 }
 function size(){ const c = $('gl'), dpr = Math.min(devicePixelRatio || 1, 2); c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr); $('rot').style.display = running && innerHeight > innerWidth ? 'grid' : 'none'; }
 addEventListener('resize', size);
 
 function frame(now){
   if (!running) return; requestAnimationFrame(frame); frameNo++;
-  basis(); suckedNow = 0;
-  step(now);
-  if (frameNo % 3 === 0) trackHands(now);
-  // Saugkopf im Bild für die Aussparung
+  basis(S.lag); suckedNow = 0;
+  step();
+  if (frameNo % 2 === 0) trackHands(now);
+  // Handsauger: Finger zusammen über dem Boden
+  if (B && handSuck && cursor.on && cursor.pinch && !menu) {
+    const [vx, vy] = vis(), f = toFloor(.5 + (cursor.x - .5) * vx, .5 + (cursor.y - .5) * vy);
+    if (f && f.x * f.x + f.y * f.y < (RADM + .2) ** 2) sweep('hand', f, 0.17, {x:f.x, y:f.y});
+  }
   vac = null;
-  if (B && track && lost < 5) { const p = toImage(track.x, track.y); if (p) { const h = Math.min(.6, 0.4 / p.depth / (2 * B.ty)); vac = {x:p.x, y:p.y, ry:h * .75, rx:h * .75 * B.asp * 1.3}; } }
-  // Zeit und Fortschritt
-  if (suckedNow > 0 && !tStart && st.area >= 1) tStart = now;
-  slurp(suckedNow > 0.5);
-  if (frameNo % 15 === 0) { st = stats(); if (!won && tStart && st.area >= 1.5 && st.pct >= 95) { won = true; tEnd = now; const t = (tEnd - tStart) / 1000; if (!S.best || t < S.best) { S.best = Math.round(t); save(); say('Neue Bestzeit!'); } chime(); } }
+  if (B && track && lost < 5) { const p = toImage(track.x, track.y); if (p) { const h = Math.min(.5, 0.3 / p.depth / (2 * B.ty)); vac = {x:p.x, y:p.y, ry:h * .65, rx:h * .65 * B.asp * 1.3}; } }
+  animMap();
+  if (suckedNow > 0 && !tStart && st.area >= .8) tStart = now;
+  slurp(suckedNow > 0.3);
+  if (suckedNow > 2 && Math.random() < .12) blop();
+  if (frameNo % 12 === 0) {
+    st = stats();
+    if (!won && tStart) {
+      for (const [m, t] of [[25, 'Ein Viertel geschafft!'], [50, 'Halbzeit!'], [75, 'Drei Viertel – weiter so!']]) if (st.pct >= m && mile < m) { mile = m; say(t); tone([660, 880], .09, .25, .1); }
+      if (st.area >= 1 && st.pct >= 90) { won = true; tEnd = now; slurp(false); const t = Math.round((tEnd - tStart) / 1000); if (!S.best || t < S.best) { S.best = t; save(); } tone([523, 659, 784, 1046, 1318], .11, .55, .16); }
+    }
+  }
   drawUI(now);
   const c = $('gl'); gl.viewport(0, 0, c.width, c.height);
   const hasV = video.readyState >= 2;
@@ -587,22 +614,23 @@ function frame(now){
   const [vx, vy] = vis();
   gl.uniform2f(U.uRes, c.width, c.height); gl.uniform2f(U.uVis, vx, vy);
   gl.uniform1f(U.uPx, c.width / S.scrW); gl.uniform1f(U.uIpd, S.ipd); gl.uniform1f(U.uK1, S.k1); gl.uniform1f(U.uK2, S.k2); gl.uniform1f(U.uField, S.field);
-  gl.uniform1f(U.uT, (now / 1000) % 1000); gl.uniform1f(U.uHasV, hasV ? 1 : 0); gl.uniform1f(U.uR, RAD_M); gl.uniform1f(U.uGrid, grid ? 1 : 0);
+  gl.uniform1f(U.uT, (now / 1000) % 1000); gl.uniform1f(U.uHasV, hasV ? 1 : 0); gl.uniform1f(U.uR, RADM); gl.uniform1f(U.uIn, INNER); gl.uniform1f(U.uGrid, grid ? 1 : 0);
   gl.uniform1f(U.uHasB, B ? 1 : 0);
   if (B) { gl.uniform1f(U.uH, B.H); gl.uniformMatrix3fv(U.uM, false, new Float32Array([...B.r.map(x => x * B.tx), ...B.u.map(x => x * B.ty), ...B.f])); }
   gl.uniform4f(U.uVac, vac ? vac.x : 0, vac ? vac.y : 0, vac ? vac.rx : 0, vac ? vac.ry : 0);
+  gl.uniform3f(U.uTrk, track ? track.x : 0, track ? track.y : 0, track && lost < 5 ? .6 + .4 * Math.sin(now / 120) : 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
 let wake = null;
 async function play(){
   $('msg').textContent = '';
+  audio(); if (ac?.state === 'suspended') ac.resume();
   const okO = await askOri();
   if (!okO) { $('msg').textContent = 'Ohne Bewegungs- und Lagesensor geht das Spiel nicht. Erlaube den Zugriff beim Start.'; return; }
   try { initGL(); } catch(e) { $('msg').textContent = 'Grafikfehler: ' + e.message; return; }
   curVideo = video;
   if (!await openCam(video)) return;
-  audio(); if (ac?.state === 'suspended') ac.resume();
   try { wake = await navigator.wakeLock?.request('screen'); } catch(e) {}
   $('setup').style.display = 'none'; $('vr').style.display = 'block';
   running = true; menu = false; newStation(); size();
@@ -610,14 +638,14 @@ async function play(){
   loadEmb(); loadHands();
 }
 function stop(){
-  running = false; save(); slurp(false); closeCam();
+  running = false; save(); slurp(false); closeCam(); handSuck = false;
   try { wake?.release(); } catch(e) {} wake = null;
   $('vr').style.display = 'none'; $('rot').style.display = 'none'; $('setup').style.display = 'block'; showVals();
 }
 $('goPlay').addEventListener('click', play);
 let lastTap = 0; $('vr').addEventListener('pointerdown', () => { const n = performance.now(); if (n - lastTap < 350) stop(); lastTap = n; });
 document.addEventListener('visibilitychange', async () => { if (running && document.visibilityState === 'visible') { try { wake = await navigator.wakeLock?.request('screen'); } catch(e) {} } });
-window.__s = {S, EX, map, get B(){ return B; }, basis, toFloor, toImage, ray, clean, markFloor, stats, set ori(v){ ori = v; }, get track(){ return track; }, set track(v){ track = v; lost = 0; }, act, play, stop};
+window.__s = {S, EX, map, get B(){ return B; }, basis, toFloor, toImage, clean, sweep, markFloor, stats, act, play, stop, cursor, set handSuck(v){ handSuck = v; }, set track(v){ track = v; lost = 0; }, get P(){ return P; }};
 }
 </script>
 </body>
