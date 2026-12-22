@@ -6,7 +6,7 @@ const FOTO = id => 'https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapp
 export const ORTE = [
   {id:'meadow_2', n:'Sommerwiese', by:'Sergej Majboroda', mb:51.2, u0:.36, sun:[.6003, 27], grade:[1.10, 1.08, 1.0], cloud:1.6, shade:0, fluff:1, raptor:0,
     far:[[0, 22], [.03, 22], [.05, 28], [.12, 27], [.14, 36], [.28, 42], [.31, 75], [.37, 75], [.385, 42], [.47, 38], [.485, 12], [.55, 9.8], [.63, 11], [.665, 16], [.70, 17], [.715, 14.5], [.85, 14.5], [.88, 19], [1, 22]], mood:{wind:.8, bee:.7, far:3, gap:1, cric:1}},
-  {id:'golden_gate_hills', n:'Hochland', by:'Dimitrios Savva, Jarod Guest', mb:50, u0:.42, sun:[.6003, 42], grade:[1.06, 1.06, 1.0], cloud:4, shade:.13, fluff:.35, raptor:1,
+  {id:'golden_gate_hills', n:'Hochland', by:'Dimitrios Savva, Jarod Guest', mb:42.4, frei:13, u0:.42, sun:[.6003, 42], grade:[1.06, 1.06, 1.0], cloud:4, shade:.13, fluff:.35, raptor:1,
     far:[[0, 90], [.28, 110], [.45, 170], [1, 150]], mood:{wind:1.7, bee:0, far:3, gap:2.2, cric:.6}}];
 // ---------- Foto holen: einmal laden, danach aus dem Speicher des Browsers ----------
 export const klar = t => Object.assign(new Error(t), {klar:true});
@@ -16,6 +16,7 @@ export async function holen(o, prog){ const url = FOTO(o.id); let ca = null; try
     const b = new Blob(parts, {type:'image/jpeg'}); try { await ca?.put(url, new Response(b)); } catch(e) {} return b; }
   catch(e) { throw klar('Das Foto ließ sich nicht laden. Prüfe die Internetverbindung (am besten WLAN) und versuch es noch einmal.'); } finally { clearTimeout(dog); } }
 export const note = v => { try { if (v === undefined) return localStorage.getItem('vrFotoGr'); localStorage.setItem('vrFotoGr', v); } catch(e) { return null; } };
+addEventListener('pagehide', () => { if (note() === 'versuch') note('ok'); }); // normales Verlassen ist kein Absturz
 // Volle Auflösung (8192 × 4096). Brach das Laden beim letzten Mal ab, nimmt die App beim nächsten Start die halbe.
 export async function bild(blob, R3){ const max = R3.capabilities.maxTextureSize; if (note() === 'versuch') note('klein'); const klein = max < 8192 || note() === 'klein'; if (!klein) note('versuch');
   try { if (!klein) { const b = await createImageBitmap(blob); if (b.width >= 2048) return b; } } catch(e) { note('klein'); }
@@ -28,7 +29,7 @@ function blur(a, r){ const n = AW * AH, t = new Float32Array(n), k = 1 / (2 * r 
 const weit = (o, u) => { const F = o.far; u = ((u % 1) + 1) % 1; for (let i = 1; i < F.length; i++) if (u <= F[i][0]) return lerp(F[i - 1][1], F[i][1], smooth(F[i - 1][0], F[i][0], u)); return F[0][1]; };
 export function lesen(img, o){ const c = document.createElement('canvas'); c.width = AW; c.height = AH; const g = c.getContext('2d', {willReadFrequently:true}); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, AW, AH); const d = g.getImageData(0, 0, AW, AH).data, n = AW * AH, sky = new Float32Array(n), gr = new Float32Array(n);
   for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) { const i = y * AW + x, r = d[i * 4], q = d[i * 4 + 1], b = d[i * 4 + 2], l = r * .3 + q * .59 + b * .11, el = 90 - (y + .5) / AH * 180;
-    sky[i] = el > 0 && (el > 62 || (b > q * .97 && (b - r > 42 || l > 135)) || l > 225) ? 1 : 0; gr[i] = (1 - sky[i]) * clamp((q - Math.max(r * .97, b)) / 16, 0, 1); }
+    sky[i] = el > 0 && (el > (o.frei || 62) || (b > q * .97 && (b - r > 42 || l > 135)) || l > 225) ? 1 : 0; gr[i] = (1 - sky[i]) * clamp((q - Math.max(r * .97, b)) / 16, 0, 1); }
   const s1 = blur(sky, 1), s8 = blur(blur(sky, 9), 9), g3 = blur(blur(gr, 3), 3), m = new Uint8Array(n * 4), [su, se] = o.sun;
   for (let y = 0; y < AH; y++) for (let x = 0; x < AW; x++) { const i = y * AW + x, el = 90 - (y + .5) / AH * 180, da = wrap(((x + .5) / AW - su) * 360) * Math.cos(se * RAD), ds = Math.hypot(da, el - se); m[i * 4] = 255 * smooth(.72, 1, s8[i]) * smooth(3, 16, el) * smooth(6, 20, ds) * (1 - smooth(66, 84, el)); m[i * 4 + 1] = 255 * g3[i]; m[i * 4 + 2] = 255 * s1[i]; m[i * 4 + 3] = 255; }
   // Tiefe je Blickrichtung: Boden als Ebene, darüber Pflanzen und Hügel in ihrer Entfernung, dahinter der Himmel
