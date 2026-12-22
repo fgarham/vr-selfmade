@@ -77,7 +77,7 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
   <div class="step">
     <h2>In der Brille: alles ohne Berühren</h2>
     <p><b>Menü öffnen:</b> gut eine Sekunde zur Decke schauen. Danach den Kopf bewegen, bis der Zeiger auf einem Feld liegt, und kurz ruhig halten. Das wählt aus.<br><b>Oder mit der Hand:</b> Daumen und Zeigefinger auf „Menü“ zusammentippen.<br>Einstellungen, Anlernen, Neustart und der Wechsel zu Durchblick gehen alle über dieses Menü.</p>
-    <p><b>Vor dem Einlegen:</b> Ausrichtungssperre aus, Fokus „Nicht stören“ an, Akku voll. Für ganz sicheres Wachbleiben: Einstellungen → Anzeige &amp; Helligkeit → Automatische Sperre → Nie (danach zurückstellen).</p>
+    <p><b>Vor dem Einlegen:</b> Ausrichtungssperre aus, Fokus „Nicht stören“ an, Akku voll. Solange du die Brille trägst, bittet die App iOS, den Bildschirm anzulassen. Liegt das Handy eine Minute still, sperrt es sich wie gewohnt.</p>
   </div>
 
   <details>
@@ -127,7 +127,6 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
 <div id="vr"><canvas id="gl"></canvas></div>
 <div id="rot">Bitte das Handy quer drehen.<br>Dreht sich nichts? Ausrichtungssperre im Kontrollzentrum ausschalten.</div>
 <button id="quit" style="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;display:none;background:#ff7a1a;color:#1b0d02;font-size:20px;padding:20px 30px">Beenden</button>
-<video id="awake" src="wach.mp4" playsinline preload="auto" style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"></video>
 <video id="cam" playsinline muted autoplay></video>
 
 <script type="module">
@@ -192,7 +191,9 @@ loadEx(); showVals();
 const video = $('cam'), tv = $('tv');
 let stream = null, curVideo = video, ori = null, flip = 0, B = null;
 const OH = []; // Verlauf der Lage für den Verzögerungsausgleich
-function onOri(e){ if (e.alpha == null && e.beta == null) return; ori = [e.alpha || 0, e.beta || 0, e.gamma || 0]; OH.push({t:performance.now(), o:ori}); if (OH.length > 60) OH.shift(); }
+let movedT = 0, stillO = null;
+function onOri(e){ if (e.alpha == null && e.beta == null) return; ori = [e.alpha || 0, e.beta || 0, e.gamma || 0];
+  const Q = rot(...ori); if (!stillO || Q.some((v, i) => Math.abs(v - stillO[i]) > .012)) { stillO = Q; movedT = performance.now(); } OH.push({t:performance.now(), o:ori}); if (OH.length > 60) OH.shift(); }
 function oriAt(t){ for (let i = OH.length - 1; i >= 0; i--) if (OH[i].t <= t) return OH[i].o; return OH.length ? OH[0].o : ori; }
 let oriOK = false;
 async function askOri(){
@@ -760,17 +761,17 @@ function frame(now){
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
-// Bildschirm wach halten: Wake Lock, dazu ein stummes Video als Rückfall (Home-Bildschirm-Apps vor iOS 18.4)
+// Bildschirm anlassen: nur die offizielle Wake-Lock-Funktion und nur, solange die Brille benutzt wird.
+// Liegt das Handy eine Minute still, wird sie freigegeben und die normale Sperre des Geräts greift.
+const inUse = () => performance.now() - movedT < 60000;
 let wake = null, wait = 0, goodT = 0, wakeBusy = false;
-const awake = $('awake');
 async function keepAwake(){
   if (!running || document.visibilityState !== 'visible') return;
-  if (awake.paused) awake.play().catch(() => {});
+  if (!inUse()) { try { wake?.release(); } catch(e) {} wake = null; return; }
   if (wake || wakeBusy || !navigator.wakeLock) return; wakeBusy = true;
   try { const w = await navigator.wakeLock.request('screen'); if (!running) w.release(); else { wake = w; w.addEventListener('release', () => { wake = null; }); } } catch(e) {}
   wakeBusy = false;
 }
-awake.addEventListener('timeupdate', () => { if (awake.currentTime > 12) awake.currentTime = 1; });
 // Selbstheilung: alle 2 s prüfen, ob Bildschirm, Kamera und Ton noch laufen
 let healing = false;
 async function heal(){
@@ -785,19 +786,19 @@ document.addEventListener('visibilitychange', heal);
 async function play(withSlime){
   $('msg').textContent = '';
   audio(); if (ac?.state === 'suspended') ac.resume();
-  awake.play().catch(() => {}); // braucht den Fingertipp
+  movedT = performance.now();
   const okO = await askOri();
-  if (!okO) { awake.pause(); $('msg').textContent = 'Ohne Bewegungs- und Lagesensor geht es nicht. Schließe die App, öffne sie neu und erlaube den Zugriff.'; return; }
-  try { initGL(); } catch(e) { awake.pause(); $('msg').textContent = 'Grafikfehler: ' + e.message; return; }
+  if (!okO) { $('msg').textContent = 'Ohne Bewegungs- und Lagesensor geht es nicht. Schließe die App, öffne sie neu und erlaube den Zugriff.'; return; }
+  try { initGL(); } catch(e) { $('msg').textContent = 'Grafikfehler: ' + e.message; return; }
   curVideo = video;
-  if (!await openCam(video)) { awake.pause(); return; }
+  if (!await openCam(video)) { return; }
   $('setup').style.display = 'none'; $('vr').style.display = 'block';
   running = true; slime = withSlime; menu = head = paused = drawMode = false; filter = 0; strokes = []; stroke = null; teach = null; upT = 0; upLock = true; newStation(true); wait = performance.now(); goodT = 0; size();
   keepAwake(); requestAnimationFrame(frame);
   loadEmb().then(loadHands);
 }
 function stop(){
-  running = false; save(); slurp(false); closeCam(); handSuck = false; menu = head = false; awake.pause();
+  running = false; save(); slurp(false); closeCam(); handSuck = false; menu = head = false;
   try { wake?.release(); } catch(e) {} wake = null;
   $('quit').style.display = 'none'; $('vr').style.display = 'none'; $('rot').style.display = 'none'; $('setup').style.display = 'block'; showVals();
 }
@@ -808,7 +809,7 @@ let quitT = 0, lastTap = 0;
 $('vr').addEventListener('pointerdown', () => { const n = performance.now(); if (n - lastTap < 350) { $('quit').style.display = 'block'; clearTimeout(quitT); quitT = setTimeout(() => { $('quit').style.display = 'none'; }, 4000); } lastTap = n; });
 $('quit').addEventListener('click', stop);
 if (location.hash === '#durchblick') $('goView').classList.add('big');
-window.__s = {get dbg(){ return {menu, head, pg, si, hp, slime, wait, teach, won, wake:!!wake, awake:!awake.paused, running, paused}; }, S, EX, map, get B(){ return B; }, basis, toFloor, toImage, clean, sweep, markFloor, stats, act, play, stop, cursor, set handSuck(v){ handSuck = v; }, set track(v){ track = v; lost = 0; }, get P(){ return P; }};
+window.__s = {get dbg(){ return {menu, head, pg, si, hp, slime, wait, teach, won, wake:!!wake, running, paused}; }, S, EX, map, get B(){ return B; }, basis, toFloor, toImage, clean, sweep, markFloor, stats, act, play, stop, cursor, set handSuck(v){ handSuck = v; }, set track(v){ track = v; lost = 0; }, get P(){ return P; }};
 }
 </script>
 </body>
