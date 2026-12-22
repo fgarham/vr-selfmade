@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Schleimjagd">
 <meta name="theme-color" content="#0d1a0b">
-<title>VR-Selfmade · Schleimjagd</title>
+<title>VR-Selfmade</title>
 <style>
 :root{--bg:#0d1a0b;--ink:#eef7e6;--slime:#7be33a;--dark:#2f7d12;--acc:#ff7a1a;--mut:#a9bf9c;--card:#16290f;--line:#2a4a1d}
 *{box-sizing:border-box;min-width:0}
@@ -69,9 +69,16 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
     <h2>2 · Spielen</h2>
     <p>Stell dich mitten in eine freie Fläche, setz die Brille auf und schau dich um: Der Boden rund um dich füllt sich mit Schleim. Saug ihn weg, ohne von der Stelle zu gehen. Ab 90 % ist die Station sauber. Noch nichts angelernt? Mit Daumen und Zeigefinger zusammen saugt auch deine Hand.</p>
     <p id="best" class="small"></p>
-    <button class="big" id="goPlay">Spielen</button>
+    <button class="big" id="goPlay">Schleimjagd starten</button>
+    <p></p>
+    <button id="goView" style="width:100%">Durchblick starten (ohne Schleim)</button>
   </div>
   <p id="msg" role="status"></p>
+  <div class="step">
+    <h2>In der Brille: alles ohne Berühren</h2>
+    <p><b>Menü öffnen:</b> gut eine Sekunde zur Decke schauen. Danach den Kopf bewegen, bis der Zeiger auf einem Feld liegt, und kurz ruhig halten. Das wählt aus.<br><b>Oder mit der Hand:</b> Daumen und Zeigefinger auf „Menü“ zusammentippen.<br>Einstellungen, Anlernen, Neustart und der Wechsel zu Durchblick gehen alle über dieses Menü.</p>
+    <p><b>Vor dem Einlegen:</b> Ausrichtungssperre aus, Fokus „Nicht stören“ an, Akku voll. Für ganz sicheres Wachbleiben: Einstellungen → Anzeige &amp; Helligkeit → Automatische Sperre → Nie (danach zurückstellen).</p>
+  </div>
 
   <details>
     <summary>Einstellungen</summary>
@@ -118,7 +125,9 @@ select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:var(
 </div>
 
 <div id="vr"><canvas id="gl"></canvas></div>
-<div id="rot">Bitte das Handy quer drehen.</div>
+<div id="rot">Bitte das Handy quer drehen.<br>Dreht sich nichts? Ausrichtungssperre im Kontrollzentrum ausschalten.</div>
+<button id="quit" style="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;display:none;background:#ff7a1a;color:#1b0d02;font-size:20px;padding:20px 30px">Beenden</button>
+<video id="awake" src="wach.mp4" playsinline preload="auto" style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"></video>
 <video id="cam" playsinline muted autoplay></video>
 
 <script type="module">
@@ -130,7 +139,7 @@ const $ = id => document.getElementById(id);
 const PI = Math.PI, RAD = PI / 180;
 
 // ================= Einstellungen =================
-const DEF = {ipd:63, k1:0.24, k2:0.06, field:72, zoom:1, scrW:154.1, cam:'', height:178, fov:64, sens:0.03, sound:true, best:0, radius:1.6, lag:60, handVac:true};
+const DEF = {ipd:63, k1:0.24, k2:0.06, field:72, zoom:1, scrW:154.1, cam:'', height:178, fov:64, sens:0.03, sound:true, best:0, radius:1.6, lag:60, handVac:true, skel:true};
 let S = {...DEF};
 try { Object.assign(S, JSON.parse(localStorage.getItem('vrDurchblick') || '{}')); } catch(e) {}
 S.zoom = 1;
@@ -143,7 +152,7 @@ function showVals(){
   const c = cnt(), q = n => Math.round(n / 3); $('cntF').textContent = 'Boden: ' + q(c.F); $('cntO').textContent = 'Kein Boden: ' + q(c.O); $('cntD').textContent = 'Saugkopf: ' + q(c.D);
 }
 for (const k in sliders) $(k).addEventListener('input', e => { S[k] = +e.target.value; $(k+'V').textContent = sliders[k](S[k]); save(); });
-$('camSel').addEventListener('change', e => { S.cam = e.target.value; save(); });
+$('camSel').addEventListener('change', e => { S.cam = e.target.value; const o = e.target.selectedOptions[0]; S.fov = fovFor(o ? o.textContent : ''); save(); showVals(); });
 $('resetBest').addEventListener('click', () => { S.best = 0; save(); showVals(); });
 $('resetEx').addEventListener('click', () => { const b = $('resetEx'); if (b.dataset.sure) { EX.length = 0; saveEx(); delete b.dataset.sure; b.textContent = 'Angelerntes löschen'; showVals(); } else { b.dataset.sure = 1; b.textContent = 'Wirklich löschen?'; } });
 
@@ -229,8 +238,11 @@ async function openCam(el){
   listCams(); return true;
 }
 function closeCam(){ stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; tv.srcObject = null; }
+let cams = [];
+const fovFor = l => /ultra/i.test(l) ? 100 : 64;
 async function listCams(){
   try { const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label); if (!devs.length) return;
+    cams = devs.filter(d => !/front|vorder/i.test(d.label)).map(d => ({id:d.deviceId, l:d.label}));
     $('camSel').innerHTML = '<option value="">Rückkamera (Standard)</option>' + devs.map(d => `<option value="${d.deviceId.replace(/"/g,'')}">${d.label.replace(/[<>&]/g,'')}</option>`).join('');
     $('camSel').value = S.cam || ''; } catch(e) {}
 }
@@ -448,32 +460,118 @@ let hands = null, hres = [], lastVT = -1, cursor = {x:.5, y:.5, on:false, pinch:
 async function loadHands(){ try { await loadLib(); const o = d => ({baseOptions:{modelAssetPath:HAND_MODEL, delegate:d}, runningMode:'VIDEO', numHands:2});
   try { hands = await lib.HandLandmarker.createFromOptions(files, o('GPU')); } catch(e) { hands = await lib.HandLandmarker.createFromOptions(files, o('CPU')); } } catch(e) { console.warn(e); } }
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-function vis(){ const vw = video.videoWidth || 16, vh = video.videoHeight || 9, V = vw / vh; return V >= 1 ? [1 / V, 1] : [1, V]; }
+function vis(){ const vw = video.videoWidth || 16, vh = video.videoHeight || 9, V = vw / vh; return V >= 1 ? [1 / V / S.zoom, 1 / S.zoom] : [1 / S.zoom, V / S.zoom]; }
 function trackHands(now){
   if (!hands || video.readyState < 2 || video.currentTime === lastVT) return; lastVT = video.currentTime;
   let r; try { r = hands.detectForVideo(video, now); } catch(e) { return; }
-  hres = r.landmarks || []; if (!hres.length) { cursor.on = false; cursor.pinch = false; handSuck = false; return; }
+  hres = r.landmarks || []; if (!hres.length) { cursor.on = false; cursor.pinch = false; handSuck = false; stroke = null; return; }
   const [vx, vy] = vis(); let best = hres[0], bR = 9;
   for (const h of hres) { const q = d2(h[4], h[8]) / Math.max(d2(h[0], h[5]), 1e-3); if (q < bR) { bR = q; best = h; } }
   const mx = .5 + ((best[4].x + best[8].x) / 2 - .5) / vx, my = .5 + ((best[4].y + best[8].y) / 2 - .5) / vy;
   const k = cursor.on ? .55 : 1; cursor.x += (mx - cursor.x) * k; cursor.y += (my - cursor.y) * k; cursor.on = true;
+  if (head) { cursor.pinch = false; handSuck = false; return; } // Kopfzeiger hat Vorrang
   const pin = cursor.pinch ? bR < .55 : bR < .33;
-  if (pin && !cursor.pinch) { cursor.pinch = true; press(); } else if (!pin) { cursor.pinch = false; handSuck = false; delete last.hand; }
+  if (pin && !cursor.pinch) { cursor.pinch = true; press(); } else if (!pin) { cursor.pinch = false; handSuck = false; stroke = null; delete last.hand; }
+  if (cursor.pinch && stroke) stroke.push([cursor.x, cursor.y]);
 }
-const BTN = [{id:'station', t:'Neustart', x:.275, y:.42}, {id:'grid', t:'Raster', x:.425, y:.42}, {id:'fovm', t:'Winkel −', x:.575, y:.42}, {id:'fovp', t:'Winkel +', x:.725, y:.42},
-             {id:'hand', t:'Handsauger', x:.275, y:.56}, {id:'sound', t:'Ton', x:.425, y:.56}, {id:'close', t:'Zurück', x:.575, y:.56}, {id:'end', t:'Ende', x:.725, y:.56}];
-const MENU = {id:'menu', t:'Menü', x:.5, y:.8}, BW = .145, BH = .12;
-const hit = b => Math.abs(cursor.x - b.x) < BW / 2 && Math.abs(cursor.y - b.y) < BH / 2;
-function press(){ const h = [MENU, ...(menu ? BTN : [])].find(hit); if (h) { act(h.id); return; } if (menu) { menu = false; return; } if (S.handVac) handSuck = true; }
-function newStation(){ resetMap(); track = null; lost = 99; pending = null; tStart = tEnd = 0; won = false; mile = 0; st = {area:0, pct:0}; P.length = 0; for (const k in last) delete last[k]; say('Schau dich um – der Boden wird gescannt'); }
+const X4 = [.275, .425, .575, .725], YR = [.42, .56];
+const page = (...b) => b.map(([id, t], i) => ({id, t, x:X4[i % 4], y:YR[i >> 2]}));
+const PAGES = {
+  main: page(['station','Neustart'], ['mode','Durchblick'], ['p:view','Bild'], ['p:set','Einstellen'], ['p:teach','Anlernen'], ['sound','Ton'], ['close','Zurück'], ['p:end','Ende']),
+  view: page(['zin','Zoom +'], ['zout','Zoom −'], ['filter','Filter'], ['skel','Hände'], ['draw','Zeichnen'], ['clear','Löschen'], ['pause','Pause'], ['p:main','Zurück']),
+  set: page(['prev','‹'], ['minus','−'], ['plus','+'], ['next','›'], ['grid','Raster'], ['cam','Kamera'], ['reset','Standard'], ['p:main','Zurück']),
+  teach: page(['t:F','Boden'], ['t:O','Kein Boden'], ['t:D','Saugkopf'], ['tundo','Rückgängig'], ['p:main','Zurück']),
+  end: page(['close','Weiter'], ['station','Neustart'], ['p:main','Zurück'], ['end','Beenden'])
+};
+const SETS = [['height','Körpergröße',1,140,210], ['fov','Kamerawinkel',1,40,120], ['ipd','Augenabstand',.5,54,74], ['field','Bildgröße',1,45,100], ['k1','Linsenausgleich',.02,0,.7],
+  ['radius','Stationsgröße',.1,.8,3], ['lag','Bildverzögerung',5,0,200], ['sens','Empfindlichkeit',.005,0,.12], ['handVac','Handsauger',1,0,1]];
+const FILTERS = ['Normal','Kontrast','Nachtsicht','Kanten','Graustufen'];
+const MENU = {id:'menu', t:'Menü', x:.5, y:.8}, BW = .145, BH = .12, REPEAT = new Set(['minus','plus','zin','zout']);
+let pg = 'main', si = 0, slime = true, filter = 0, paused = false, drawMode = false, strokes = [], stroke = null;
+let head = false, hp = {x:.5, y:.5}, ref = null, upT = 0, dw = null, latch = null, idleT = 0, upLock = false;
+const ptr = () => head ? hp : cursor;
+const hit = b => { const c = ptr(); return Math.abs(c.x - b.x) < BW / 2 && Math.abs(c.y - b.y) < BH / 2; };
+const target = () => [...(head ? [] : [MENU]), ...(menu ? PAGES[pg] : [])].find(hit);
+function press(){
+  const h = target(); if (h) { act(h.id); return; }
+  if (menu) { closeMenu(); return; }
+  if (drawMode) { stroke = [[cursor.x, cursor.y]]; strokes.push(stroke); return; }
+  if (S.handVac && slime && !track) handSuck = true;
+}
+function openMenu(byHead){ menu = true; pg = 'main'; head = !!byHead; idleT = performance.now(); dw = null; latch = null; teach = null; if (byHead) { hp = {x:.5, y:.3}; ref = null; latch = {x:.5, y:.3}; } }
+function closeMenu(){ menu = false; head = false; dw = null; upLock = true; }
+// Blickrichtung aus dem Lagesensor (ohne Verzögerungsausgleich)
+function gaze(){ if (!ori) return null; const f = mv(rot(...ori), [0, 0, -1]); return {yaw:Math.atan2(f[0], f[1]) / RAD, pitch:Math.asin(Math.max(-1, Math.min(1, f[2]))) / RAD}; }
+const wrap = a => ((a + 540) % 360) - 180, UPDEG = 38, UPMS = 1200, DWELL = 1200;
+function headMenu(now){
+  const z = gaze(); if (!z) return;
+  if (!menu) {
+    if (z.pitch < UPDEG - 10) upLock = false;
+    if (z.pitch > UPDEG && !upLock) { if (!upT) upT = now; if (now - upT > UPMS) { upT = 0; openMenu(true); tone([880], .1, .15, .1); } } else upT = 0;
+    return;
+  }
+  if (now - idleT > 25000) { closeMenu(); return; }
+  if (!head) return;
+  // Zeiger folgt der Kopfbewegung; am Rand wandert der Bezugspunkt mit
+  if (!ref) ref = {yaw:z.yaw, pitch:z.pitch, x:hp.x, y:hp.y, py:Math.max(-85, Math.min(85, z.pitch))};
+  const K = 1 / 42; // 42 Grad = ganze Menübreite
+  let x = ref.x + wrap(z.yaw - ref.yaw) * Math.cos(z.pitch * RAD) * K, y = ref.y - (z.pitch - ref.pitch) * K;
+  const cx = Math.max(.19, Math.min(.81, x)), cy = Math.max(.3, Math.min(.67, y));
+  if (cx !== x || cy !== y) ref = {yaw:z.yaw, pitch:z.pitch, x:cx, y:cy};
+  if (Math.hypot(cx - hp.x, cy - hp.y) > .01) idleT = now;
+  hp.x += (cx - hp.x) * .5; hp.y += (cy - hp.y) * .5;
+  if (latch && Math.hypot(hp.x - latch.x, hp.y - latch.y) > .05) latch = null;
+  const h = target();
+  if (!h || latch) { dw = null; return; }
+  if (!dw || dw.id !== h.id) dw = {id:h.id, t:now, n:0};
+  if (now - dw.t > (dw.n ? 650 : DWELL)) {
+    act(h.id); idleT = now; tone([1200], .1, .08, .08);
+    if (REPEAT.has(h.id)) dw = {id:h.id, t:now, n:1}; else { dw = null; latch = {x:hp.x, y:hp.y}; }
+  }
+}
+const setText = () => { const [k, n] = SETS[si]; return n + ': ' + (k === 'handVac' ? (S.handVac ? 'an' : 'aus') : sliders[k](S[k])); };
+function change(d){ const [k, , st, lo, hi] = SETS[si]; if (k === 'handVac') S.handVac = d > 0; else S[k] = +Math.max(lo, Math.min(hi, S[k] + d * st)).toFixed(3); save(); if (k === 'radius') radiusDirty = true; }
+let radiusDirty = false, switching = false;
+async function nextCam(){
+  if (switching) return; if (cams.length < 2) { say('Nur eine Rückkamera gefunden'); return; }
+  switching = true; const old = S.cam, fo = S.fov, cur = stream?.getVideoTracks()[0]?.getSettings?.().deviceId || old;
+  const n = cams[(cams.findIndex(c => c.id === cur) + 1) % cams.length]; S.cam = n.id; S.fov = fovFor(n.l); say(n.l);
+  stream?.getTracks().forEach(t => t.stop()); stream = null;
+  if (!await openCam(video) || !running) { S.cam = old; S.fov = fo; if (running) await openCam(video); }
+  save(); switching = false; if (running) newStation(true); else closeCam();
+}
+// Anlernen in der Brille: Bildmitte anschauen, die App nimmt selbst auf
+let teach = null;
+function teachStep(now){
+  if (!teach) return; if (now < teach.t0) return;
+  if (now > teach.t1) { const n = teach.n; saveEx(); say(n ? NAME[teach.c] + ': ' + n + ' Aufnahmen gespeichert' : 'Nichts aufgenommen'); tone([660, 990], .1, .25, .12); teach = null; return; }
+  if (now - teach.last < 300 || !emb || !snap(video)) return; teach.last = now;
+  const f = B ? toFloor(.5, .5) : null; let ok = false;
+  for (const sc of [1, .8, 1.25]) { const v = embedROI(roi(.5, .5, f && f.depth, sc)); if (v) { addEx(teach.c, v); ok = true; } }
+  if (ok) teach.n++;
+}
+function newStation(quiet){ radiusDirty = false; resetMap(); track = null; lost = 99; pending = null; tStart = tEnd = 0; won = false; mile = 0; st = {area:0, pct:0}; P.length = 0; for (const k in last) delete last[k]; if (!quiet && slime) say('Schau dich um – der Boden wird gescannt'); }
 function act(id){
-  if (id === 'menu') { menu = !menu; return; }
-  if (id === 'fovm' || id === 'fovp') { S.fov = Math.max(40, Math.min(120, S.fov + (id === 'fovp' ? 2 : -2))); save(); say('Kamerawinkel ' + S.fov + '°'); return; }
-  menu = false;
-  if (id === 'station') newStation();
-  if (id === 'grid') { grid = !grid; say(grid ? 'Raster: muss beim Kopfdrehen fest liegen' : 'Raster aus'); }
-  if (id === 'hand') { S.handVac = !S.handVac; save(); say(S.handVac ? 'Handsauger an: Finger zusammen = saugen' : 'Handsauger aus'); }
-  if (id === 'sound') { S.sound = !S.sound; save(); slurp(false); say(S.sound ? 'Ton an' : 'Ton aus'); }
+  if (id === 'menu') { if (menu) closeMenu(); else openMenu(false); return; }
+  idleT = performance.now();
+  if (id.startsWith('p:')) { pg = id.slice(2); return; }
+  if (id.startsWith('t:')) { if (embState !== 'bereit') { say('Bilderkennung nicht bereit'); return; } const c = id.slice(2), n = performance.now(); closeMenu(); teach = {c, t0:n + 3500, t1:n + 12500, last:0, n:0}; return; }
+  if (id === 'tundo') { for (let i = 0; i < 3 && EX.length; i++) EX.pop(); saveEx(); const c = cnt(); say('Boden ' + Math.round(c.F / 3) + ' · Kein Boden ' + Math.round(c.O / 3) + ' · Saugkopf ' + Math.round(c.D / 3)); return; }
+  if (id === 'prev' || id === 'next') { si = (si + (id === 'next' ? 1 : SETS.length - 1)) % SETS.length; return; }
+  if (id === 'minus' || id === 'plus') { change(id === 'plus' ? 1 : -1); return; }
+  if (id === 'reset') { for (const [k] of SETS) if (k !== 'height') S[k] = DEF[k]; radiusDirty = true; save(); say('Standardwerte gesetzt'); return; }
+  if (id === 'grid') { grid = !grid; return; }
+  if (id === 'cam') { nextCam(); return; }
+  if (id === 'zin' || id === 'zout') { S.zoom = Math.max(1, Math.min(3, S.zoom + (id === 'zin' ? .25 : -.25))); return; }
+  if (id === 'filter') { filter = (filter + 1) % FILTERS.length; return; }
+  if (id === 'skel') { S.skel = !S.skel; save(); return; }
+  if (id === 'clear') { strokes = []; return; }
+  if (id === 'pause') { paused = !paused; return; }
+  if (id === 'sound') { S.sound = !S.sound; save(); slurp(false); return; }
+  if (id === 'mode') { slime = !slime; say(slime ? 'Schleimjagd' : 'Durchblick'); closeMenu(); if (slime) newStation(); return; }
+  if (id === 'draw') { drawMode = !drawMode; say(drawMode ? 'Finger zusammen = zeichnen' : 'Zeichnen aus'); closeMenu(); return; }
+  if (id === 'station') { closeMenu(); newStation(); return; }
+  if (id === 'close') { closeMenu(); return; }
   if (id === 'end') stop();
 }
 
@@ -481,7 +579,7 @@ function act(id){
 const ui = document.createElement('canvas'); ui.width = ui.height = 768; const g = ui.getContext('2d');
 function rr(x, y, w, h, r){ g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
 function pill(text, y, bg, fg, size){ const W = ui.width; g.font = `700 ${size || 28}px system-ui,sans-serif`; const w = g.measureText(text).width + 44, h = (size || 28) * 1.8; rr(W / 2 - w / 2, y * W - h / 2, w, h, h / 2); g.fillStyle = bg; g.fill(); g.fillStyle = fg; g.fillText(text, W / 2, y * W + 1); }
-function button(b, on){ const W = ui.width, a = cursor.on && hit(b); rr((b.x - BW / 2) * W, (b.y - BH / 2) * W, BW * W, BH * W, 16); g.fillStyle = a ? 'rgba(255,122,26,.95)' : on ? 'rgba(91,224,34,.85)' : 'rgba(13,26,11,.82)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(238,247,230,.6)'; g.stroke(); g.fillStyle = a || on ? '#0d1a0b' : '#eef7e6'; g.font = `700 ${b.t.length > 8 ? 19 : 23}px system-ui,sans-serif`; g.fillText(b.t, b.x * W, b.y * W + 1); }
+function button(b, on){ const W = ui.width, a = (head || cursor.on) && hit(b); rr((b.x - BW / 2) * W, (b.y - BH / 2) * W, BW * W, BH * W, 16); g.fillStyle = a ? 'rgba(255,122,26,.95)' : on ? 'rgba(91,224,34,.85)' : 'rgba(13,26,11,.82)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(238,247,230,.6)'; g.stroke(); g.fillStyle = a || on ? '#0d1a0b' : '#eef7e6'; g.font = `700 ${b.t.length > 8 ? 19 : 23}px system-ui,sans-serif`; g.fillText(b.t, b.x * W, b.y * W + 1); }
 function bar(pct, y){ const W = ui.width, w = .36 * W, x = W / 2 - w / 2; rr(x, y * W, w, 12, 6); g.fillStyle = 'rgba(13,26,11,.7)'; g.fill(); rr(x, y * W, Math.max(12, w * pct / 100), 12, 6); g.fillStyle = pct >= 90 ? '#ffd23f' : '#7be33a'; g.fill(); }
 function drawUI(now){
   const W = ui.width; g.clearRect(0, 0, W, W); g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -498,28 +596,53 @@ function drawUI(now){
       g.fillStyle = 'rgba(230,255,200,.8)'; g.beginPath(); g.arc(cx - rad * .3, cy - rad * .3, rad * .3, 0, 7); g.fill();
     }
   }
-  const el = tStart ? ((tEnd || now) - tStart) / 1000 : 0;
-  let head = Math.round(st.pct) + ' % sauber' + (tStart ? '   ' + fmtT(el) : '') + (S.best ? '   Best ' + fmtT(S.best) : '');
-  pill(head, .19, 'rgba(13,26,11,.78)', '#eef7e6'); bar(st.pct, .225);
-  let sub = '', hot = false;
-  if (!B) sub = 'Warte auf Lagesensor …';
-  else if (embState === 'lädt') sub = 'Bilderkennung lädt …';
-  else if (track) { sub = 'Saugkopf erkannt'; hot = true; }
-  else if (handSuck) { sub = 'Handsauger'; hot = true; }
-  else if (st.area < 1) sub = 'Schau dich um: Boden wird gescannt';
-  else if (!cnt().D && embState === 'bereit') sub = 'Saugkopf nicht angelernt – Handsauger nutzen';
-  if (sub) pill(sub, .28, hot ? 'rgba(255,122,26,.92)' : 'rgba(13,26,11,.62)', hot ? '#1b0d02' : '#cfe8c0', 21);
-  if (won) { pill('Station sauber!', .44, 'rgba(255,210,63,.96)', '#0d1a0b', 40); pill(fmtT((tEnd - tStart) / 1000) + (S.best === Math.round((tEnd - tStart) / 1000) ? '  ·  Bestzeit!' : ''), .54, 'rgba(13,26,11,.8)', '#ffd23f', 28); }
-  if (msgS && now - msgT < 2200) pill(msgS, .68, 'rgba(255,122,26,.92)', '#1b0d02', 22);
-  if (menu) { rr(.18 * W, .33 * W, .64 * W, .32 * W, 26); g.fillStyle = 'rgba(13,26,11,.55)'; g.fill(); for (const b of BTN) button(b, (b.id === 'grid' && grid) || (b.id === 'sound' && S.sound) || (b.id === 'hand' && S.handVac)); }
-  button(MENU, menu);
-  if (cursor.on) { const x = cursor.x * W, y = cursor.y * W; g.beginPath(); g.arc(x, y, cursor.pinch ? 12 : 20, 0, 7); g.fillStyle = cursor.pinch ? '#ff7a1a' : 'rgba(255,255,255,.25)'; g.fill(); g.lineWidth = 4; g.strokeStyle = cursor.pinch ? '#fff' : '#ff7a1a'; g.stroke(); }
+  // Zeichnung und Handskelett
+  if (strokes.length) { g.lineCap = g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = '#ff7a1a'; for (const q of strokes) { if (q.length < 2) continue; g.beginPath(); q.forEach(([x, y], i) => i ? g.lineTo(x * W, y * W) : g.moveTo(x * W, y * W)); g.stroke(); } }
+  if (S.skel && !slime && hres.length) { const [vx, vy] = vis(); g.fillStyle = 'rgba(79,179,232,.9)'; for (const h of hres) for (const l of h) { g.beginPath(); g.arc((.5 + (l.x - .5) / vx) * W, (.5 + (l.y - .5) / vy) * W, 6, 0, 7); g.fill(); } }
+  if (wait) { // Handy wird gerade eingelegt
+    pill('Handy einlegen, Brille aufsetzen', .4, 'rgba(255,122,26,.95)', '#1b0d02', 26);
+    pill('Geradeaus schauen – startet von selbst', .49, 'rgba(13,26,11,.85)', '#eef7e6', 21);
+    pill('Menü: zur Decke schauen', .57, 'rgba(13,26,11,.85)', '#cfe8c0', 21); return;
+  }
+  if (teach) {
+    const w = teach.t0 - now, x = W / 2, y = W / 2;
+    g.lineWidth = 5; g.strokeStyle = COL[teach.c]; g.beginPath(); g.arc(x, y, 70, 0, 7); g.stroke();
+    if (w <= 0) { g.lineWidth = 12; g.beginPath(); g.arc(x, y, 84, -PI / 2, -PI / 2 + 2 * PI * (now - teach.t0) / (teach.t1 - teach.t0)); g.stroke(); }
+    pill(NAME[teach.c] + (w > 0 ? ' in die Mitte nehmen: ' + Math.ceil(w / 1000) : ' wird aufgenommen (' + teach.n + ')'), .3, 'rgba(13,26,11,.85)', '#eef7e6', 24);
+    pill('Langsam den Kopf bewegen', .7, 'rgba(13,26,11,.75)', '#cfe8c0', 21); return;
+  }
+  if (slime) {
+    const el = tStart ? ((tEnd || now) - tStart) / 1000 : 0;
+    pill(Math.round(st.pct) + ' % sauber' + (tStart ? '   ' + fmtT(el) : '') + (S.best ? '   Best ' + fmtT(S.best) : ''), .19, 'rgba(13,26,11,.78)', '#eef7e6'); bar(st.pct, .225);
+    let sub = '', hot = false;
+    if (!B) sub = 'Warte auf Lagesensor …';
+    else if (embState === 'lädt') sub = 'Bilderkennung lädt …';
+    else if (track) { sub = 'Saugkopf erkannt'; hot = true; }
+    else if (handSuck) { sub = 'Handsauger'; hot = true; }
+    else if (st.area < 1) sub = 'Schau dich um: Boden wird gescannt';
+    else if (!cnt().D && embState === 'bereit') sub = 'Saugkopf nicht angelernt – Handsauger nutzen';
+    if (sub && !menu) pill(sub, .28, hot ? 'rgba(255,122,26,.92)' : 'rgba(13,26,11,.62)', hot ? '#1b0d02' : '#cfe8c0', 21);
+    if (won && !menu) { pill('Station sauber!', .42, 'rgba(255,210,63,.96)', '#0d1a0b', 40); pill(fmtT((tEnd - tStart) / 1000) + (S.best === Math.round((tEnd - tStart) / 1000) ? '  ·  Bestzeit!' : ''), .52, 'rgba(13,26,11,.8)', '#ffd23f', 28); pill('Weiter: zur Decke schauen → Neustart', .6, 'rgba(13,26,11,.8)', '#eef7e6', 20); }
+  } else if (!menu) { const t = new Date(); pill(String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') + (paused ? '  ·  Pause' : ''), .19, 'rgba(13,26,11,.7)', '#eef7e6', 26); }
+  if (menu) {
+    rr(.18 * W, .33 * W, .64 * W, .32 * W, 26); g.fillStyle = 'rgba(13,26,11,.6)'; g.fill();
+    for (const b of PAGES[pg]) { b.id === 'mode' && (b.t = slime ? 'Durchblick' : 'Schleim'); button(b, (b.id === 'grid' && grid) || (b.id === 'sound' && S.sound) || (b.id === 'skel' && S.skel) || (b.id === 'draw' && drawMode) || (b.id === 'pause' && paused)); }
+    const top = {set:setText(), view:'Zoom ' + S.zoom.toFixed(2).replace('.', ',') + '×  ·  ' + FILTERS[filter], teach:'Was soll ich lernen?', end:'Brille absetzen und beenden?'}[pg];
+    if (top) pill(top, .29, 'rgba(255,210,63,.96)', '#0d1a0b', 24);
+  }
+  if (msgS && now - msgT < 2200) pill(msgS, .7, 'rgba(255,122,26,.95)', '#1b0d02', 21);
+  if (!head) button(MENU, menu);
+  if (upT) { g.lineWidth = 10; g.strokeStyle = '#ffd23f'; g.beginPath(); g.arc(W / 2, W / 2, 46, -PI / 2, -PI / 2 + 2 * PI * Math.min(1, (now - upT) / UPMS)); g.stroke(); pill('Menü', .5, 'rgba(13,26,11,.8)', '#ffd23f', 20); }
+  if (head && menu) {
+    const x = hp.x * W, y = hp.y * W; g.lineWidth = 4; g.fillStyle = '#ffd23f'; g.strokeStyle = '#0d1a0b'; g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill(); g.stroke();
+    if (dw) { g.lineWidth = 7; g.strokeStyle = '#ffd23f'; g.beginPath(); g.arc(x, y, 24, -PI / 2, -PI / 2 + 2 * PI * Math.min(1, (now - dw.t) / (dw.n ? 650 : DWELL))); g.stroke(); }
+  } else if (cursor.on) { const x = cursor.x * W, y = cursor.y * W; g.beginPath(); g.arc(x, y, cursor.pinch ? 12 : 20, 0, 7); g.fillStyle = cursor.pinch ? '#ff7a1a' : 'rgba(255,255,255,.25)'; g.fill(); g.lineWidth = 4; g.strokeStyle = cursor.pinch ? '#fff' : '#ff7a1a'; g.stroke(); }
 }
 
 // ================= WebGL =================
 const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
 const FS = `precision highp float;
-uniform vec2 uRes,uVis;uniform float uPx,uIpd,uK1,uK2,uField,uT,uHasV,uH,uR,uIn,uGrid,uHasB;
+uniform vec2 uRes,uVis;uniform float uFilter,uPx,uIpd,uK1,uK2,uField,uT,uHasV,uH,uR,uIn,uGrid,uHasB;
 uniform mat3 uM;uniform vec4 uVac;uniform vec3 uTrk;uniform sampler2D uVid,uUI,uMap;
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
@@ -532,6 +655,13 @@ void main(){
   if(e<0.){gl_FragColor=vec4(0,0,0,1);return;}
   vec2 v=.5+(uv-.5)*uVis;
   vec3 col=uHasV>.5?texture2D(uVid,v).rgb:vec3(.05,.1,.05);
+  float lu=dot(col,vec3(.299,.587,.114));
+  if(uFilter>3.5)col=vec3(lu);
+  else if(uFilter>2.5){vec3 L=vec3(.299,.587,.114);vec2 q=vec2(.0012,.002);
+    float gx=dot(texture2D(uVid,v+vec2(q.x,0.)).rgb-texture2D(uVid,v-vec2(q.x,0.)).rgb,L),gy=dot(texture2D(uVid,v+vec2(0.,q.y)).rgb-texture2D(uVid,v-vec2(0.,q.y)).rgb,L);
+    col=mix(col*.25,vec3(.31,.7,.91),clamp(length(vec2(gx,gy))*5.,0.,1.));}
+  else if(uFilter>1.5)col=vec3(.15,1.,.3)*pow(lu,.55)*1.25;
+  else if(uFilter>.5){col=(col-.5)*1.45+.5;col=mix(vec3(lu),col,1.3);}
   if(uHasB>.5){
     vec3 d=uM*vec3((v.x-.5)*2.,(.5-v.y)*2.,1.);
     if(d.z<-.02){
@@ -573,7 +703,7 @@ function initGL(){
   const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
   const a = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  for (const n of ['uRes','uVis','uPx','uIpd','uK1','uK2','uField','uT','uHasV','uH','uR','uIn','uGrid','uHasB','uM','uVac','uTrk','uVid','uUI','uMap']) U[n] = gl.getUniformLocation(pr, n);
+  for (const n of ['uFilter','uRes','uVis','uPx','uIpd','uK1','uK2','uField','uT','uHasV','uH','uR','uIn','uGrid','uHasB','uM','uVac','uTrk','uVid','uUI','uMap']) U[n] = gl.getUniformLocation(pr, n);
   const mk = unit => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,255])); return t; };
@@ -584,9 +714,17 @@ addEventListener('resize', size);
 
 function frame(now){
   if (!running) return; requestAnimationFrame(frame); frameNo++;
-  basis(S.lag); suckedNow = 0;
-  step();
-  if (frameNo % 2 === 0) trackHands(now);
+  if (!paused) basis(S.lag); suckedNow = 0;
+  if (wait) { // warten, bis die Brille aufgesetzt ist: quer, Blick ungefähr nach vorn
+    const z = gaze(), good = z && innerWidth > innerHeight && z.pitch < 30 && z.pitch > -40;
+    if (!good || now - wait < 6000) goodT = 0; else if (!goodT) goodT = now; else if (now - goodT > 2500) { wait = 0; goodT = 0; newStation(); tone([523, 784], .12, .3, .14); }
+  } else {
+    headMenu(now); teachStep(now);
+    if (radiusDirty && !menu) newStation();
+    if (slime && !paused && !teach && !menu) step();
+  }
+  if (frameNo % 2 === 0 && !wait && !paused) trackHands(now);
+  else if (frameNo % 6 === 0 && paused && !wait) trackHands(now);
   // Handsauger: Finger zusammen über dem Boden
   if (B && handSuck && cursor.on && cursor.pinch && !menu) {
     const [vx, vy] = vis(), f = toFloor(.5 + (cursor.x - .5) * vx, .5 + (cursor.y - .5) * vy);
@@ -596,7 +734,7 @@ function frame(now){
   if (B && track && lost < 5) { const p = toImage(track.x, track.y); if (p) { const h = Math.min(.5, 0.3 / p.depth / (2 * B.ty)); vac = {x:p.x, y:p.y, ry:h * .65, rx:h * .65 * B.asp * 1.3}; } }
   animMap();
   if (suckedNow > 0 && !tStart && st.area >= .8) tStart = now;
-  slurp(suckedNow > 0.3);
+  slurp(slime && suckedNow > 0.3);
   if (suckedNow > 2 && Math.random() < .12) blop();
   if (frameNo % 12 === 0) {
     st = stats();
@@ -608,44 +746,69 @@ function frame(now){
   drawUI(now);
   const c = $('gl'); gl.viewport(0, 0, c.width, c.height);
   const hasV = video.readyState >= 2;
-  gl.activeTexture(gl.TEXTURE0); if (hasV) { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); } catch(e) {} }
+  gl.activeTexture(gl.TEXTURE0); if (hasV && !paused) { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); } catch(e) {} }
   gl.activeTexture(gl.TEXTURE1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ui);
   if (mapDirty) { gl.activeTexture(gl.TEXTURE2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, map); mapDirty = false; }
   const [vx, vy] = vis();
   gl.uniform2f(U.uRes, c.width, c.height); gl.uniform2f(U.uVis, vx, vy);
   gl.uniform1f(U.uPx, c.width / S.scrW); gl.uniform1f(U.uIpd, S.ipd); gl.uniform1f(U.uK1, S.k1); gl.uniform1f(U.uK2, S.k2); gl.uniform1f(U.uField, S.field);
   gl.uniform1f(U.uT, (now / 1000) % 1000); gl.uniform1f(U.uHasV, hasV ? 1 : 0); gl.uniform1f(U.uR, RADM); gl.uniform1f(U.uIn, INNER); gl.uniform1f(U.uGrid, grid ? 1 : 0);
-  gl.uniform1f(U.uHasB, B ? 1 : 0);
+  gl.uniform1f(U.uHasB, B && (slime || grid) && !wait ? 1 : 0); gl.uniform1f(U.uFilter, filter);
   if (B) { gl.uniform1f(U.uH, B.H); gl.uniformMatrix3fv(U.uM, false, new Float32Array([...B.r.map(x => x * B.tx), ...B.u.map(x => x * B.ty), ...B.f])); }
   gl.uniform4f(U.uVac, vac ? vac.x : 0, vac ? vac.y : 0, vac ? vac.rx : 0, vac ? vac.ry : 0);
   gl.uniform3f(U.uTrk, track ? track.x : 0, track ? track.y : 0, track && lost < 5 ? .6 + .4 * Math.sin(now / 120) : 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
-let wake = null;
-async function play(){
+// Bildschirm wach halten: Wake Lock, dazu ein stummes Video als Rückfall (Home-Bildschirm-Apps vor iOS 18.4)
+let wake = null, wait = 0, goodT = 0, wakeBusy = false;
+const awake = $('awake');
+async function keepAwake(){
+  if (!running || document.visibilityState !== 'visible') return;
+  if (awake.paused) awake.play().catch(() => {});
+  if (wake || wakeBusy || !navigator.wakeLock) return; wakeBusy = true;
+  try { const w = await navigator.wakeLock.request('screen'); if (!running) w.release(); else { wake = w; w.addEventListener('release', () => { wake = null; }); } } catch(e) {}
+  wakeBusy = false;
+}
+awake.addEventListener('timeupdate', () => { if (awake.currentTime > 12) awake.currentTime = 1; });
+// Selbstheilung: alle 2 s prüfen, ob Bildschirm, Kamera und Ton noch laufen
+let healing = false;
+async function heal(){
+  if (!running || document.visibilityState !== 'visible') return;
+  keepAwake(); if (ac && ac.state !== 'running') ac.resume().catch(() => {});
+  if (healing || switching) return; const t = stream?.getVideoTracks()[0];
+  if (!t || t.readyState === 'ended') { healing = true; closeCam(); await openCam(video); if (!running) closeCam(); healing = false; }
+  else if (video.paused) video.play().catch(() => {});
+}
+setInterval(heal, 2000);
+document.addEventListener('visibilitychange', heal);
+async function play(withSlime){
   $('msg').textContent = '';
   audio(); if (ac?.state === 'suspended') ac.resume();
+  awake.play().catch(() => {}); // braucht den Fingertipp
   const okO = await askOri();
-  if (!okO) { $('msg').textContent = 'Ohne Bewegungs- und Lagesensor geht das Spiel nicht. Erlaube den Zugriff beim Start.'; return; }
-  try { initGL(); } catch(e) { $('msg').textContent = 'Grafikfehler: ' + e.message; return; }
+  if (!okO) { awake.pause(); $('msg').textContent = 'Ohne Bewegungs- und Lagesensor geht es nicht. Schließe die App, öffne sie neu und erlaube den Zugriff.'; return; }
+  try { initGL(); } catch(e) { awake.pause(); $('msg').textContent = 'Grafikfehler: ' + e.message; return; }
   curVideo = video;
-  if (!await openCam(video)) return;
-  try { wake = await navigator.wakeLock?.request('screen'); } catch(e) {}
+  if (!await openCam(video)) { awake.pause(); return; }
   $('setup').style.display = 'none'; $('vr').style.display = 'block';
-  running = true; menu = false; newStation(); size();
-  requestAnimationFrame(frame);
-  loadEmb(); loadHands();
+  running = true; slime = withSlime; menu = head = paused = drawMode = false; filter = 0; strokes = []; stroke = null; teach = null; upT = 0; upLock = true; newStation(true); wait = performance.now(); goodT = 0; size();
+  keepAwake(); requestAnimationFrame(frame);
+  loadEmb().then(loadHands);
 }
 function stop(){
-  running = false; save(); slurp(false); closeCam(); handSuck = false;
+  running = false; save(); slurp(false); closeCam(); handSuck = false; menu = head = false; awake.pause();
   try { wake?.release(); } catch(e) {} wake = null;
-  $('vr').style.display = 'none'; $('rot').style.display = 'none'; $('setup').style.display = 'block'; showVals();
+  $('quit').style.display = 'none'; $('vr').style.display = 'none'; $('rot').style.display = 'none'; $('setup').style.display = 'block'; showVals();
 }
-$('goPlay').addEventListener('click', play);
-let lastTap = 0; $('vr').addEventListener('pointerdown', () => { const n = performance.now(); if (n - lastTap < 350) stop(); lastTap = n; });
-document.addEventListener('visibilitychange', async () => { if (running && document.visibilityState === 'visible') { try { wake = await navigator.wakeLock?.request('screen'); } catch(e) {} } });
-window.__s = {S, EX, map, get B(){ return B; }, basis, toFloor, toImage, clean, sweep, markFloor, stats, act, play, stop, cursor, set handSuck(v){ handSuck = v; }, set track(v){ track = v; lost = 0; }, get P(){ return P; }};
+$('goPlay').addEventListener('click', () => play(true));
+$('goView').addEventListener('click', () => play(false));
+// Berühren beendet nicht sofort (Finger beim Einlegen!), sondern zeigt nur kurz den Knopf „Beenden“
+let quitT = 0, lastTap = 0;
+$('vr').addEventListener('pointerdown', () => { const n = performance.now(); if (n - lastTap < 350) { $('quit').style.display = 'block'; clearTimeout(quitT); quitT = setTimeout(() => { $('quit').style.display = 'none'; }, 4000); } lastTap = n; });
+$('quit').addEventListener('click', stop);
+if (location.hash === '#durchblick') $('goView').classList.add('big');
+window.__s = {get dbg(){ return {menu, head, pg, si, hp, slime, wait, teach, won, wake:!!wake, awake:!awake.paused, running, paused}; }, S, EX, map, get B(){ return B; }, basis, toFloor, toImage, clean, sweep, markFloor, stats, act, play, stop, cursor, set handSuck(v){ handSuck = v; }, set track(v){ track = v; lost = 0; }, get P(){ return P; }};
 }
 </script>
 </body>
