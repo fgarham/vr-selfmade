@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VR-Selfmade">
+<meta name="theme-color" content="#0b1726">
+<title>VR-Selfmade</title>
+<style>
+:root{--bg:#0b1726;--ink:#eef4fb;--sky:#4fb3e8;--acc:#ff7a1a;--mut:#9fb3c8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 28px) max(18px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 28px) max(18px,env(safe-area-inset-left))}
+h1{font:800 44px/1 system-ui,sans-serif;margin:0 0 8px}
+p{color:var(--mut);margin:0 0 22px}
+a.card{display:block;text-decoration:none;color:var(--ink);border-radius:20px;padding:20px;margin:0 0 14px;min-height:150px;position:relative;overflow:hidden}
+a.card h2{font-size:26px;margin:0 0 4px}
+a.card span{display:block;max-width:70%;font-size:15px}
+.d{background:linear-gradient(135deg,#1d4a6b,#0f2b44);border:1px solid #2b4a6a}
+.s{background:linear-gradient(180deg,#1b3a10 0 45%,#4fae1e 45%);border:1px solid #2a4a1d}
+.s h2{color:#c6ff9a}
+.eyes{position:absolute;right:18px;top:24px;display:flex;gap:6px}.eyes i{width:42px;height:42px;border-radius:50%;background:radial-gradient(circle at 50% 55%,#4fb3e8,#0f2b44 70%);border:2px solid #4f7da3}
+.blob{position:absolute;right:26px;bottom:20px;width:70px;height:38px;border-radius:50% 50% 45% 55%;background:#9cff5a;box-shadow:-34px 10px 0 -8px #7be33a}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+  <h1>VR-Selfmade</h1>
+  <p>Apps für die selbstgebaute Handy-VR-Brille. Handy quer einlegen, Rückkamera nach außen.</p>
+  <a class="card d" href="durchblick.html"><div class="eyes"><i></i><i></i></div><h2>Durchblick</h2><span>Umgebung durch die Kamera sehen und mit den Händen steuern: Zoom, Filter, Zeichnen in der Luft.</span></a>
+  <a class="card s" href="schleim.html"><div class="blob"></div><h2>Schleimjagd</h2><span>Der Boden ist voller Schleim. Saug ihn mit deinem Staubsauger weg.</span></a>
+  <small>Tipp: In Safari „Teilen“ → „Zum Home-Bildschirm“, dann laufen die Apps im Vollbild.</small>
+</main>
+</body>
+</html>

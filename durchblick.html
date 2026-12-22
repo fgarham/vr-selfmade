@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Durchblick">
+<meta name="theme-color" content="#0b1726">
+<title>VR-Selfmade · Durchblick</title>
+<style>
+:root{--bg:#0b1726;--ink:#eef4fb;--sky:#4fb3e8;--acc:#ff7a1a;--mut:#9fb3c8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#setup{max-width:620px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) max(18px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 28px) max(18px,env(safe-area-inset-left))}
+h1{font:700 34px/1.05 system-ui,sans-serif;margin:8px 0 6px}
+.lead{color:var(--mut);margin:0 0 18px}
+.eyes{display:flex;gap:6px;height:120px;margin:0 0 20px}
+.eyes div{flex:1;border-radius:60px/58px;background:radial-gradient(circle at 50% 55%,#2d6e95,#0f2b44 70%);border:2px solid #24435f;display:grid;place-items:center;color:#cfe6f6;font-size:13px}
+.box{background:#12243a;border:1px solid #1f3a57;border-radius:14px;padding:14px 16px;margin:0 0 14px}
+.box h2{font-size:17px;margin:0 0 8px}
+ol{margin:0;padding-left:20px}li{margin:3px 0}
+label{display:block;margin:12px 0 2px;font-size:15px}
+label b{float:right;font-weight:600;color:var(--sky)}
+input[type=range]{width:100%;height:36px;accent-color:var(--sky)}
+select{width:100%;font-size:16px;padding:10px;border-radius:10px;background:#0b1726;color:var(--ink);border:1px solid #2b4a6a}
+.small{font-size:13px;color:var(--mut)}
+button{font:600 17px/1 system-ui,sans-serif;border:0;border-radius:14px;padding:16px 20px;cursor:pointer}
+#go{width:100%;background:var(--acc);color:#1b0d02;min-height:56px;margin:6px 0 10px}
+.ghost{background:#1b3350;color:var(--ink);font-size:15px;padding:12px 14px}
+#msg{min-height:22px;color:#ffd2ad}
+#vr{position:fixed;inset:0;display:none;background:#000;touch-action:none}
+#vr canvas{width:100%;height:100%;display:block}
+#rot{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#000;color:#fff;font-size:20px;padding:30px}
+#cam{position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="setup">
+  <a href="./" style="color:#9fb3c8;font-size:14px;text-decoration:none">← VR-Selfmade</a>
+  <h1>Durchblick</h1>
+  <p class="lead">Sieh deine Umgebung durch die Kamera in der Handy-VR-Brille und steuere mit den Händen.</p>
+  <div class="eyes" aria-hidden="true"><div>linkes Auge</div><div>rechtes Auge</div></div>
+
+  <div class="box">
+    <h2>So geht's</h2>
+    <ol>
+      <li><b>Starten</b> tippen und die Kamera erlauben.</li>
+      <li>Handy <b>quer</b> in die Brille legen, Rückkamera nach außen.</li>
+      <li>Hand vor die Brille halten: Der Punkt zwischen Daumen und Zeigefinger ist dein Zeiger.</li>
+      <li><b>Daumen und Zeigefinger zusammentippen</b> = Klick. „Menü“ unten öffnet alle Funktionen.</li>
+      <li>Beenden: im Menü „Ende“, oder Handy herausnehmen und doppelt tippen.</li>
+    </ol>
+  </div>
+
+  <button id="go">Starten</button>
+  <p id="msg" role="status"></p>
+
+  <div class="box">
+    <h2>Anpassen an deine Brille</h2>
+    <label for="ipd">Augenabstand <b id="ipdV"></b></label>
+    <input type="range" id="ipd" min="54" max="74" step="0.5">
+    <label for="k1">Linsenausgleich <b id="k1V"></b></label>
+    <input type="range" id="k1" min="0" max="0.7" step="0.01">
+    <label for="field">Bildgröße <b id="fieldV"></b></label>
+    <input type="range" id="field" min="45" max="100" step="1">
+    <label for="zoom">Zoom <b id="zoomV"></b></label>
+    <input type="range" id="zoom" min="1" max="3" step="0.05">
+    <label for="camSel">Kamera</label>
+    <select id="camSel"><option value="">Rückkamera (Standard)</option></select>
+    <p class="small">Tipp: Die Ultra-Weitwinkel-Kamera wirkt natürlicher, weil du mehr siehst. Die Kameraliste füllt sich nach dem ersten Start.</p>
+    <button class="ghost" id="reset">Standardwerte</button>
+  </div>
+  <p class="small">Läuft am besten als Web-App: in Safari „Teilen“ → „Zum Home-Bildschirm“. Dann verschwinden die Leisten von Safari. Kamerabild und Handerkennung bleiben auf dem Handy, nichts wird hochgeladen.</p>
+</div>
+
+<div id="vr"><canvas id="gl"></canvas></div>
+<div id="rot">Bitte das Handy quer drehen.</div>
+<video id="cam" playsinline muted autoplay></video>
+
+<script type="module">
+{
+const LIB = window.VR_LIB || 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+const MODEL = window.VR_MODEL || 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const $ = id => document.getElementById(id);
+const DEF = {ipd:63, k1:0.24, k2:0.06, field:72, zoom:1, scrW:154.1, cam:'', skel:true};
+let S = {...DEF};
+try { Object.assign(S, JSON.parse(localStorage.getItem('vrDurchblick') || '{}')); } catch(e) {}
+const save = () => { try { localStorage.setItem('vrDurchblick', JSON.stringify(S)); } catch(e) {} };
+
+// ---------- Einstellungen ----------
+const sliders = {ipd:v=>v+' mm', k1:v=>Math.round(v*100)+' %', field:v=>v+' mm', zoom:v=>(+v).toFixed(2)+'×'};
+const showVals = () => { for (const k in sliders) { $(k).value = S[k]; $(k+'V').textContent = sliders[k](S[k]); } };
+for (const k in sliders) $(k).addEventListener('input', e => { S[k] = +e.target.value; $(k+'V').textContent = sliders[k](S[k]); save(); });
+$('camSel').addEventListener('change', e => { S.cam = e.target.value; save(); });
+$('reset').addEventListener('click', () => { const c = S.cam; S = {...DEF, cam:c}; save(); showVals(); });
+showVals();
+
+async function listCams() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label);
+    if (!devs.length) return;
+    $('camSel').innerHTML = '<option value="">Rückkamera (Standard)</option>' +
+      devs.map(d => `<option value="${d.deviceId.replace(/"/g,'')}">${d.label.replace(/[<>&]/g,'')}</option>`).join('');
+    $('camSel').value = S.cam || '';
+  } catch(e) {}
+}
+
+// ---------- Zustand ----------
+const video = $('cam'), cv = $('gl'), vr = $('vr');
+let stream = null, running = false, gl, prog, U = {}, vtex, utex;
+let hands = null, handState = 'aus', lastVT = -1, results = [];
+let menu = false, drawMode = false, paused = false, filter = 0, flash = '', flashT = 0;
+let strokes = [], cur = null, cursor = {x:.5, y:.5, on:false, pinch:false}, hover = null, wake = null;
+const FILTERS = ['Normal', 'Kontrast', 'Nachtsicht', 'Kanten', 'Graustufen'];
+
+// UI wird in einem quadratischen Bild (0..1) gezeichnet, das in jedem Auge erscheint
+const ui = document.createElement('canvas'); ui.width = ui.height = 768;
+const g = ui.getContext('2d');
+const BTN = [
+  {id:'zin', t:'Zoom +', x:.275, y:.40}, {id:'zout', t:'Zoom −', x:.425, y:.40},
+  {id:'filter', t:'Filter', x:.575, y:.40}, {id:'skel', t:'Hände', x:.725, y:.40},
+  {id:'draw', t:'Zeichnen', x:.275, y:.56}, {id:'clear', t:'Löschen', x:.425, y:.56},
+  {id:'pause', t:'Pause', x:.575, y:.56}, {id:'end', t:'Ende', x:.725, y:.56}
+];
+const MENU = {id:'menu', t:'Menü', x:.5, y:.79};
+const BW = .14, BH = .12;
+
+function say(t){ flash = t; flashT = performance.now(); }
+function act(id){
+  if (id === 'menu') { menu = !menu; return; }
+  if (id === 'zin') { S.zoom = Math.min(3, +(S.zoom + .25).toFixed(2)); say('Zoom ' + S.zoom.toFixed(2) + '×'); }
+  if (id === 'zout') { S.zoom = Math.max(1, +(S.zoom - .25).toFixed(2)); say('Zoom ' + S.zoom.toFixed(2) + '×'); }
+  if (id === 'filter') { filter = (filter + 1) % FILTERS.length; say('Filter: ' + FILTERS[filter]); }
+  if (id === 'skel') { S.skel = !S.skel; say(S.skel ? 'Hände sichtbar' : 'Hände ausgeblendet'); }
+  if (id === 'draw') { drawMode = !drawMode; menu = false; say(drawMode ? 'Zeichnen: zusammentippen und ziehen' : 'Zeichnen aus'); }
+  if (id === 'clear') { strokes = []; say('Gelöscht'); }
+  if (id === 'pause') { paused = !paused; say(paused ? 'Bild angehalten' : 'Live'); }
+  if (id === 'end') { stop(); return; }
+  save();
+}
+
+// ---------- WebGL ----------
+const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+const FS = `precision mediump float;
+uniform vec2 uRes,uVis,uTex;uniform float uPx,uIpd,uK1,uK2,uField,uFilter,uT,uHasV;
+uniform sampler2D uVid,uUI;
+vec3 vid(vec2 u){return texture2D(uVid,u).rgb;}
+float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
+void main(){
+  vec2 f=gl_FragCoord.xy;
+  float eye=f.x<uRes.x*.5?-1.:1.;
+  vec2 c=vec2(uRes.x*.5+eye*uIpd*uPx*.5,uRes.y*.5);
+  vec2 p=(f-c)/uPx;
+  float r2=dot(p,p)/625.;
+  vec2 q=p*(1.+uK1*r2+uK2*r2*r2);
+  vec2 uv=q/uField+.5; uv.y=1.-uv.y;
+  float e=min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y));
+  if(e<0.){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  vec2 v=.5+(uv-.5)*uVis;
+  vec3 col=vec3(.05,.09,.15);
+  if(uHasV>.5){
+    col=vid(v);
+    if(uFilter>.5&&uFilter<1.5){col=(col-.5)*1.45+.5;float l=lum(col);col=mix(vec3(l),col,1.35);}
+    else if(uFilter>1.5&&uFilter<2.5){float l=lum(col);l=pow(l,.55)*1.25+fract(sin(dot(f+uT,vec2(12.9,78.2)))*43758.5)*.06;col=vec3(.15,1.,.3)*l;}
+    else if(uFilter>2.5&&uFilter<3.5){vec2 d=uTex*1.5;
+      float gx=lum(vid(v+vec2(d.x,0.)))-lum(vid(v-vec2(d.x,0.)));
+      float gy=lum(vid(v+vec2(0.,d.y)))-lum(vid(v-vec2(0.,d.y)));
+      float m=clamp(length(vec2(gx,gy))*5.,0.,1.);col=mix(col*.25,vec3(.31,.70,.91),m);}
+    else if(uFilter>3.5){col=vec3(lum(col));}
+  }
+  vec4 u=texture2D(uUI,uv);
+  col=mix(col,u.rgb,u.a);
+  col*=smoothstep(0.,.025,e);
+  gl_FragColor=vec4(clamp(col,0.,1.),1.);
+}`;
+function initGL(){
+  if (gl) return true;
+  gl = cv.getContext('webgl', {antialias:false, alpha:false});
+  if (!gl) return false;
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+    if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ['uRes','uVis','uTex','uPx','uIpd','uK1','uK2','uField','uFilter','uT','uHasV','uVid','uUI']) U[n] = gl.getUniformLocation(prog, n);
+  const mk = unit => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,255])); return t; };
+  vtex = mk(0); utex = mk(1);
+  gl.uniform1i(U.uVid, 0); gl.uniform1i(U.uUI, 1);
+  return true;
+}
+function size(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+  $('rot').style.display = running && innerHeight > innerWidth ? 'grid' : 'none';
+}
+addEventListener('resize', size);
+
+// sichtbarer Kamera-Ausschnitt pro Auge (quadratisch, "cover" + Zoom)
+function vis(){
+  const vw = video.videoWidth || 16, vh = video.videoHeight || 9, V = vw / vh;
+  return V >= 1 ? [1 / V / S.zoom, 1 / S.zoom] : [1 / S.zoom, V / S.zoom];
+}
+
+// ---------- Handerkennung ----------
+async function loadHands(){
+  if (hands) { handState = 'bereit'; return; }
+  handState = 'lädt';
+  try {
+    const lib = await import(LIB + '/vision_bundle.mjs');
+    const files = await lib.FilesetResolver.forVisionTasks(LIB + '/wasm');
+    const opt = d => ({baseOptions:{modelAssetPath:MODEL, delegate:d}, runningMode:'VIDEO', numHands:2,
+      minHandDetectionConfidence:.5, minHandPresenceConfidence:.5, minTrackingConfidence:.5});
+    try { hands = await lib.HandLandmarker.createFromOptions(files, opt('GPU')); }
+    catch(e) { hands = await lib.HandLandmarker.createFromOptions(files, opt('CPU')); }
+    handState = 'bereit';
+  } catch(e) { console.warn(e); handState = 'fehler'; say('Handerkennung nicht verfügbar'); }
+}
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function track(now){
+  if (!hands || paused || video.readyState < 2 || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  let r; try { r = hands.detectForVideo(video, now); } catch(e) { return; }
+  results = r.landmarks || [];
+  const [vx, vy] = vis();
+  const toUI = l => ({x:.5 + (l.x - .5) / vx, y:.5 + (l.y - .5) / vy});
+  if (!results.length) { cursor.on = false; if (cursor.pinch) release(); return; }
+  // Zeigerhand: die Hand, die gerade zwickt, sonst die erste
+  let best = results[0], bestR = 9;
+  for (const h of results) { const rr = d2(h[4], h[8]) / Math.max(d2(h[0], h[5]), 1e-3); if (rr < bestR) { bestR = rr; best = h; } }
+  const m = toUI({x:(best[4].x + best[8].x) / 2, y:(best[4].y + best[8].y) / 2});
+  const k = cursor.on ? .45 : 1;
+  cursor.x += (m.x - cursor.x) * k; cursor.y += (m.y - cursor.y) * k; cursor.on = true;
+  const pin = cursor.pinch ? bestR < .55 : bestR < .33;
+  if (pin && !cursor.pinch) press(); else if (!pin && cursor.pinch) release();
+  if (cursor.pinch && cur) cur.push([cursor.x, cursor.y]);
+}
+function hit(b){ return Math.abs(cursor.x - b.x) < BW / 2 && Math.abs(cursor.y - b.y) < BH / 2; }
+function press(){
+  cursor.pinch = true;
+  const h = [MENU, ...(menu ? BTN : [])].find(hit);
+  if (h) { act(h.id); return; }
+  if (menu) { menu = false; return; }
+  if (drawMode) { cur = [[cursor.x, cursor.y]]; strokes.push(cur); }
+}
+function release(){ cursor.pinch = false; cur = null; }
+
+// ---------- Oberfläche zeichnen ----------
+function rr(x, y, w, h, r){ g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+function button(b, on){
+  const W = ui.width, x = (b.x - BW / 2) * W, y = (b.y - BH / 2) * W, w = BW * W, h = BH * W, act = hit(b) && cursor.on;
+  rr(x, y, w, h, 18);
+  g.fillStyle = act ? 'rgba(255,122,26,.92)' : on ? 'rgba(79,179,232,.85)' : 'rgba(11,23,38,.78)'; g.fill();
+  g.lineWidth = 3; g.strokeStyle = act ? '#ffd2ad' : 'rgba(238,244,251,.55)'; g.stroke();
+  g.fillStyle = act ? '#1b0d02' : '#eef4fb'; g.fillText(b.t, b.x * W, b.y * W + 1);
+  return act;
+}
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function drawUI(now){
+  const W = ui.width; g.clearRect(0, 0, W, W);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // gezeichnete Linien
+  g.lineCap = g.lineJoin = 'round'; g.lineWidth = 9; g.strokeStyle = '#ff7a1a';
+  for (const s of strokes) { if (s.length < 2) continue; g.beginPath(); s.forEach(([x, y], i) => i ? g.lineTo(x * W, y * W) : g.moveTo(x * W, y * W)); g.stroke(); }
+  // Hand-Skelett
+  if (S.skel && results.length) {
+    const [vx, vy] = vis();
+    g.lineWidth = 4; g.strokeStyle = 'rgba(79,179,232,.8)'; g.fillStyle = '#eef4fb';
+    for (const h of results) {
+      const P = h.map(l => [(.5 + (l.x - .5) / vx) * W, (.5 + (l.y - .5) / vy) * W]);
+      g.beginPath(); for (const [a, b] of BONES) { g.moveTo(...P[a]); g.lineTo(...P[b]); } g.stroke();
+      for (const p of P) { g.beginPath(); g.arc(p[0], p[1], 5, 0, 7); g.fill(); }
+    }
+  }
+  // Kopfzeile: Uhrzeit + Status
+  const t = new Date(), hhmm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+  g.font = '600 30px system-ui,sans-serif';
+  const st = {aus:'', lädt:'Handerkennung lädt …', bereit:results.length ? results.length + (results.length > 1 ? ' Hände' : ' Hand') : 'keine Hand', fehler:'ohne Handerkennung'}[handState];
+  const head = hhmm + (st ? '   ·   ' + st : '') + (paused ? '   ·   Pause' : '');
+  const hw = g.measureText(head).width + 40;
+  rr(W / 2 - hw / 2, .19 * W - 24, hw, 48, 24); g.fillStyle = 'rgba(11,23,38,.7)'; g.fill();
+  g.fillStyle = handState === 'bereit' && results.length ? '#bfe6ff' : '#eef4fb'; g.fillText(head, W / 2, .19 * W + 1);
+  if (drawMode && !menu) { g.font = '600 24px system-ui,sans-serif'; g.fillStyle = '#ffb27a'; g.fillText('Zeichenmodus', W / 2, .25 * W); }
+  // Menü
+  g.font = '600 24px system-ui,sans-serif';
+  hover = null;
+  if (menu) {
+    rr(.19 * W, .32 * W, .62 * W, .32 * W, 30); g.fillStyle = 'rgba(11,23,38,.55)'; g.fill();
+    for (const b of BTN) if (button(b, (b.id === 'draw' && drawMode) || (b.id === 'pause' && paused) || (b.id === 'skel' && S.skel))) hover = b;
+  }
+  if (button(MENU, menu)) hover = MENU;
+  // kurze Meldung
+  if (flash && now - flashT < 1800) {
+    g.font = '600 30px system-ui,sans-serif'; const fw = g.measureText(flash).width + 44;
+    rr(W / 2 - fw / 2, .68 * W - 26, fw, 52, 26); g.fillStyle = 'rgba(255,122,26,.92)'; g.fill();
+    g.fillStyle = '#1b0d02'; g.fillText(flash, W / 2, .68 * W + 1);
+  }
+  // Zeiger
+  if (cursor.on) {
+    const x = cursor.x * W, y = cursor.y * W;
+    g.beginPath(); g.arc(x, y, cursor.pinch ? 12 : 20, 0, 7);
+    g.fillStyle = cursor.pinch ? '#ff7a1a' : 'rgba(255,255,255,.25)'; g.fill();
+    g.lineWidth = 4; g.strokeStyle = cursor.pinch ? '#fff' : '#ff7a1a'; g.stroke();
+  }
+}
+
+// ---------- Hauptschleife ----------
+function frame(now){
+  if (!running) return;
+  requestAnimationFrame(frame);
+  track(now);
+  drawUI(now);
+  gl.viewport(0, 0, cv.width, cv.height);
+  const hasV = video.readyState >= 2;
+  gl.activeTexture(gl.TEXTURE0);
+  if (hasV && !paused) { try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video); } catch(e) {} }
+  gl.activeTexture(gl.TEXTURE1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ui);
+  const px = cv.width / S.scrW, [vx, vy] = vis();
+  gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform2f(U.uVis, vx, vy);
+  gl.uniform2f(U.uTex, 1 / (video.videoWidth || 1280), 1 / (video.videoHeight || 720));
+  gl.uniform1f(U.uPx, px); gl.uniform1f(U.uIpd, S.ipd); gl.uniform1f(U.uK1, S.k1); gl.uniform1f(U.uK2, S.k2);
+  gl.uniform1f(U.uField, S.field); gl.uniform1f(U.uFilter, filter); gl.uniform1f(U.uT, now % 1000); gl.uniform1f(U.uHasV, hasV ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+// ---------- Start / Ende ----------
+async function start(){
+  $('msg').textContent = '';
+  if (!navigator.mediaDevices?.getUserMedia) { $('msg').textContent = 'Kamera nicht verfügbar. Öffne die Seite in Safari über https.'; return; }
+  try { if (!initGL()) { $('msg').textContent = 'WebGL wird nicht unterstützt.'; return; } }
+  catch(e) { $('msg').textContent = 'Grafikfehler: ' + e.message; return; }
+  const vc = S.cam ? {deviceId:{exact:S.cam}} : {facingMode:{ideal:'environment'}};
+  try { stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{...vc, width:{ideal:1280}, height:{ideal:720}, frameRate:{ideal:30}}}); }
+  catch(e) {
+    if (S.cam) { S.cam = ''; save(); return start(); }
+    $('msg').textContent = 'Kein Kamerazugriff (' + (e.name || e) + '). Erlaube die Kamera in den Safari-Einstellungen.'; return;
+  }
+  video.srcObject = stream; try { await video.play(); } catch(e) {}
+  listCams();
+  try { wake = await navigator.wakeLock?.request('screen'); } catch(e) {}
+  $('setup').style.display = 'none'; vr.style.display = 'block';
+  running = true; menu = false; size(); lastVT = -1;
+  requestAnimationFrame(frame);
+  loadHands();
+}
+function stop(){
+  running = false; save();
+  stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
+  try { wake?.release(); } catch(e) {} wake = null;
+  vr.style.display = 'none'; $('rot').style.display = 'none'; $('setup').style.display = 'block';
+  results = []; cursor.on = false; showVals();
+}
+$('go').addEventListener('click', start);
+let lastTap = 0;
+vr.addEventListener('pointerdown', () => { const n = performance.now(); if (n - lastTap < 350) stop(); lastTap = n; });
+document.addEventListener('visibilitychange', async () => { if (running && document.visibilityState === 'visible') { try { wake = await navigator.wakeLock?.request('screen'); } catch(e) {} } });
+window.__vr = {S, act, get cursor(){ return cursor; }, set results(v){ results = v; }, start, stop};
+}
+</script>
+</body>
+</html>
